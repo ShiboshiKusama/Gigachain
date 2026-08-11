@@ -3,7 +3,7 @@ Mempool — Phase 4.5
 
 Holds valid unconfirmed transactions waiting to be mined into a block.
 
-Acceptance rules:
+Acceptance rules (shared with chain via validation.validate_regular_transaction):
   1. Not a coinbase transaction
   2. Not already in the mempool (duplicate)
   3. All inputs exist in the current UTXO set
@@ -12,6 +12,7 @@ Acceptance rules:
   6. Public key derives to the UTXO's recipient address
   7. Signature valid over the transaction content
   8. sum(input amounts) >= sum(output amounts)
+  9. All output amounts positive; inscription data within size limit
 
 The mempool does not persist. It is rebuilt from broadcast transactions
 between restarts. After a block is accepted, mined transactions are removed.
@@ -22,12 +23,8 @@ UTXO set and any that are no longer valid are dropped.
 import threading
 from typing import Optional, Tuple
 
-from .block import Transaction, COINBASE_TX_ID
-from .wallet import verify_transaction_signature, public_key_hex_to_address
-
-
-def _is_coinbase(tx: Transaction) -> bool:
-    return len(tx.inputs) == 1 and tx.inputs[0].tx_id == COINBASE_TX_ID
+from .block import Transaction
+from .validation import is_coinbase, validate_regular_transaction
 
 
 class Mempool:
@@ -49,46 +46,19 @@ class Mempool:
         Returns (True, None) on success or (False, reason) on rejection.
         """
         with self._lock:
-            if _is_coinbase(tx):
+            if is_coinbase(tx):
                 return False, "coinbase transactions are not accepted into the mempool"
 
             if tx.tx_id in self._txs:
                 return False, "duplicate transaction"
 
-            input_total = 0
-            for inp in tx.inputs:
-                key = (inp.tx_id, inp.output_index)
-
-                if key not in utxo_set:
-                    return False, f"input {key} not in UTXO set"
-
-                if key in self._claimed:
-                    return False, f"input {key} already claimed by another mempool transaction"
-
-                if not inp.signature or not inp.public_key:
-                    return False, f"input {key} is missing signature or public key"
-
-                derived = public_key_hex_to_address(inp.public_key)
-                if derived is None:
-                    return False, f"input {key} has invalid public key"
-
-                if derived != utxo_set[key].recipient:
-                    return False, f"input {key} public key does not match UTXO recipient"
-
-                if not verify_transaction_signature(
-                    inp.signature, inp.public_key, tx.inputs, tx.outputs, tx.data
-                ):
-                    return False, f"input {key} has invalid signature"
-
-                input_total += utxo_set[key].amount
-
-            output_total = sum(o.amount for o in tx.outputs)
-            if input_total < output_total:
-                return False, "outputs exceed inputs"
+            error, fee = validate_regular_transaction(tx, utxo_set, self._claimed)
+            if error:
+                return False, error
 
             # Accept
             self._txs[tx.tx_id] = tx
-            self._fees[tx.tx_id] = input_total - output_total
+            self._fees[tx.tx_id] = fee
             for inp in tx.inputs:
                 self._claimed.add((inp.tx_id, inp.output_index))
 
@@ -110,14 +80,26 @@ class Mempool:
 
     def revalidate(self, utxo_set: dict) -> None:
         """
-        Drop any mempool transactions whose inputs are no longer in the UTXO set.
+        Drop any mempool transactions that fail validation against the new UTXO set.
         Called after a chain replacement so stale transactions don't linger.
         """
         with self._lock:
-            stale = [
-                tx_id for tx_id, tx in self._txs.items()
-                if any((i.tx_id, i.output_index) not in utxo_set for i in tx.inputs)
-            ]
+            stale = []
+            for tx_id, tx in self._txs.items():
+                # Re-check without this tx's own claims: temporarily ignore
+                # self-claim by validating against utxo_set only for existence.
+                other_claimed = {
+                    (i.tx_id, i.output_index)
+                    for other_id, other_tx in self._txs.items()
+                    if other_id != tx_id
+                    for i in other_tx.inputs
+                }
+                error, fee = validate_regular_transaction(tx, utxo_set, other_claimed)
+                if error:
+                    stale.append(tx_id)
+                else:
+                    self._fees[tx_id] = fee
+
             for tx_id in stale:
                 tx = self._txs.pop(tx_id)
                 self._fees.pop(tx_id, None)
