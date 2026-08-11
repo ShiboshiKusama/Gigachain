@@ -49,6 +49,25 @@ class Wallet:
         """Generate a new random key pair."""
         return Wallet(SigningKey.generate(curve=SECP256k1))
 
+    @staticmethod
+    def from_private_key_hex(priv_hex: str) -> "Wallet":
+        """
+        Restore a wallet from a 32-byte private key hex string.
+
+        Dev/prototype only — treat the key file like a password.
+        """
+        try:
+            raw = bytes.fromhex(priv_hex.strip())
+        except ValueError as e:
+            raise ValueError("private key is not valid hex") from e
+        if len(raw) != 32:
+            raise ValueError(f"private key must be 32 bytes, got {len(raw)}")
+        return Wallet(SigningKey.from_string(raw, curve=SECP256k1))
+
+    def private_key_hex(self) -> str:
+        """Export the raw 32-byte private key as hex. Keep this secret."""
+        return self._signing_key.to_string().hex()
+
     def public_key_hex(self) -> str:
         """Compressed public key as hex (33 bytes)."""
         return _compress_public_key(self._verifying_key)

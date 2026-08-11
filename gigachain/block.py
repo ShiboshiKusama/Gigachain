@@ -24,6 +24,10 @@ MAX_FUTURE_SKEW = 2 * 3600  # 2 hours
 # Max JSON payload size for a single peer message (length-prefix framing).
 MAX_MESSAGE_SIZE = 4 * 1024 * 1024  # 4 MiB
 
+# Resource caps (DoS / spam bounds for the prototype network).
+MAX_TXS_PER_BLOCK = 100          # non-coinbase txs a miner may include
+MAX_MEMPOOL_SIZE = 1000          # pending txs retained per node
+
 
 # ---------------------------------------------------------------------------
 # Data structures

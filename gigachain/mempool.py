@@ -23,15 +23,16 @@ UTXO set and any that are no longer valid are dropped.
 import threading
 from typing import Optional, Tuple
 
-from .block import Transaction
+from .block import Transaction, MAX_MEMPOOL_SIZE
 from .validation import is_coinbase, validate_regular_transaction
 
 
 class Mempool:
-    def __init__(self):
+    def __init__(self, max_size: int = MAX_MEMPOOL_SIZE):
         self._txs: dict[str, Transaction] = {}          # tx_id -> Transaction
         self._claimed: set[tuple[str, int]] = set()     # UTXOs spoken for by mempool txs
         self._fees: dict[str, int] = {}                 # tx_id -> fee (inputs - outputs)
+        self._max_size = max_size
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------
@@ -51,6 +52,9 @@ class Mempool:
 
             if tx.tx_id in self._txs:
                 return False, "duplicate transaction"
+
+            if len(self._txs) >= self._max_size:
+                return False, f"mempool is full ({self._max_size} transactions)"
 
             error, fee = validate_regular_transaction(tx, utxo_set, self._claimed)
             if error:
