@@ -1,7 +1,5 @@
 """
-Node — Phase 4 / 4.5
-
-Minimal peer-to-peer node over plain TCP.
+Node — peer-to-peer networking
 
 Transport
 ---------
@@ -11,37 +9,54 @@ Payload size is capped at MAX_MESSAGE_SIZE.
 
 Message types
 -------------
-  GET_CHAIN                  — request the node's full chain
-  CHAIN        {blocks:[..]} — respond with full chain
-  NEW_BLOCK    {block:{..}}  — broadcast a newly mined block
-  NEW_TRANSACTION {tx:{..}}  — broadcast an unconfirmed transaction
+  GET_CHAIN                      — request the full chain (legacy / reorg)
+  CHAIN            {blocks:[..]} — full chain response
+  GET_HEADERS                    — request compact headers
+  HEADERS          {headers:[..]}— [{index, hash, previous_hash, timestamp}, ...]
+  GET_BLOCKS       {from_index:N}— request blocks from height N to tip
+  BLOCKS           {blocks:[..]} — block list response
+  NEW_BLOCK        {block, sender}
+  NEW_TRANSACTION  {tx}
+  PING             {nonce}
+  PONG             {nonce}
 
-Chain selection rule
---------------------
-A peer's chain replaces the local chain if and only if:
-  1. validate_chain(peer_chain) passes all existing rules
-  2. len(peer_chain) > len(local_chain)
+Sync strategy
+-------------
+1. GET_HEADERS — cheap length / tip comparison
+2. If peer tip extends ours — GET_BLOCKS from local height (incremental)
+3. If peer is longer but diverged — full GET_CHAIN + replace if valid & longer
+4. Genesis mismatch — reject
 
-Since difficulty is fixed, chain length equals cumulative work.
-Peer data is never trusted without full validation.
+Peer management
+---------------
+Nodes keep a peer list. A background loop pings peers and attempts light sync.
+Broadcast methods default to the registered peer list.
 
-Mempool
--------
-Each node maintains a local mempool. Received transactions are validated
-before being added. After a block is accepted, its transactions are removed
-from the mempool. After a chain replacement, the mempool is revalidated
-against the new UTXO set.
+Rate limiting
+-------------
+Inbound messages are limited per remote IP (RATE_LIMIT_MAX / RATE_LIMIT_WINDOW).
 """
 
+import logging
 import json
 import socket
 import threading
-from typing import Optional, List, Tuple
+import time
+import uuid
+from typing import Optional, List, Tuple, Dict
 
-from .block import Block, Transaction, new_genesis, MAX_MESSAGE_SIZE
+from .block import (
+    Block, Transaction, new_genesis, MAX_MESSAGE_SIZE,
+    RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, PEER_PING_INTERVAL, CONNECT_TIMEOUT,
+)
 from .chain import add_block, validate_chain, get_utxo_set
 from .mempool import Mempool
+from .rate_limit import RateLimiter
 from .serialization import block_to_dict, block_from_dict, tx_to_dict, tx_from_dict
+
+logger = logging.getLogger("gigachain.node")
+
+PeerAddr = Tuple[str, int]
 
 
 # ---------------------------------------------------------------------------
@@ -82,22 +97,63 @@ def _recv_exact(sock: socket.socket, n: int) -> bytes:
     return buf
 
 
+def _request(host: str, port: int, msg: dict, timeout: float = CONNECT_TIMEOUT) -> Optional[dict]:
+    """Send one message, read one response, close. Returns None on failure."""
+    try:
+        conn = socket.create_connection((host, port), timeout=timeout)
+        try:
+            _send_msg(conn, msg)
+            return _recv_msg(conn)
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.debug("request to %s:%s failed: %s", host, port, e)
+        return None
+
+
+def _fire_and_forget(host: str, port: int, msg: dict, timeout: float = CONNECT_TIMEOUT) -> bool:
+    """Send one message (no response expected). Returns True if send succeeded."""
+    try:
+        conn = socket.create_connection((host, port), timeout=timeout)
+        try:
+            _send_msg(conn, msg)
+            return True
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.debug("send to %s:%s failed: %s", host, port, e)
+        return False
+
+
+def _header_dict(block: Block) -> dict:
+    return {
+        "index": block.index,
+        "hash": block.hash,
+        "previous_hash": block.previous_hash,
+        "timestamp": block.timestamp,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Node
 # ---------------------------------------------------------------------------
 
 class Node:
     """
-    A single Gigachain node.
-
-    Responsibilities:
-    - Maintains a local chain and mempool
-    - Serves chain requests from peers (TCP server)
-    - Syncs chain from peers
-    - Broadcasts new blocks and transactions to peers
+    A single Gigachain node with peer list, light sync, and rate limiting.
     """
 
-    def __init__(self, host: str, port: int, chain: Optional[List[Block]] = None):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        chain: Optional[List[Block]] = None,
+        peers: Optional[List[PeerAddr]] = None,
+        enable_peer_loop: bool = True,
+        rate_limit_max: int = RATE_LIMIT_MAX,
+        rate_limit_window: float = RATE_LIMIT_WINDOW,
+        peer_ping_interval: float = PEER_PING_INTERVAL,
+    ):
         self.host = host
         self.port = port
         self.chain: list[Block] = chain if chain is not None else [new_genesis(host)]
@@ -106,47 +162,137 @@ class Node:
         self._server_sock: Optional[socket.socket] = None
         self._running = False
 
+        # Peer book: (host, port) -> last successful contact (monotonic) or 0
+        self._peers: Dict[PeerAddr, float] = {}
+        self._peers_lock = threading.Lock()
+        if peers:
+            for p in peers:
+                self.add_peer(p[0], p[1])
+
+        self._rate_limiter = RateLimiter(rate_limit_max, rate_limit_window)
+        self._peer_ping_interval = peer_ping_interval
+        self._enable_peer_loop = enable_peer_loop
+        self._peer_thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+
+    # ------------------------------------------------------------------
+    # Peer book
+    # ------------------------------------------------------------------
+
+    def add_peer(self, host: str, port: int) -> None:
+        """Register a peer (no-op if self)."""
+        if host == self.host and port == self.port:
+            return
+        with self._peers_lock:
+            self._peers.setdefault((host, port), 0.0)
+        logger.info("peer added %s:%s", host, port)
+
+    def remove_peer(self, host: str, port: int) -> None:
+        with self._peers_lock:
+            self._peers.pop((host, port), None)
+
+    def list_peers(self) -> List[PeerAddr]:
+        with self._peers_lock:
+            return list(self._peers.keys())
+
+    def _mark_peer_ok(self, host: str, port: int) -> None:
+        with self._peers_lock:
+            if (host, port) in self._peers:
+                self._peers[(host, port)] = time.monotonic()
+
+    def _peer_targets(self, peers: Optional[List[PeerAddr]]) -> List[PeerAddr]:
+        if peers is not None:
+            return list(peers)
+        return self.list_peers()
+
     # ------------------------------------------------------------------
     # Server lifecycle
     # ------------------------------------------------------------------
 
     def start(self) -> None:
-        """Start the TCP listener in a background daemon thread."""
+        """Start the TCP listener and optional peer keepalive loop."""
         self._server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._server_sock.bind((self.host, self.port))
         self._server_sock.listen(16)
         self._running = True
-        t = threading.Thread(target=self._accept_loop, daemon=True)
+        self._stop_event.clear()
+        t = threading.Thread(target=self._accept_loop, daemon=True, name="gigachain-accept")
         t.start()
+        if self._enable_peer_loop:
+            self._peer_thread = threading.Thread(
+                target=self._peer_loop, daemon=True, name="gigachain-peers"
+            )
+            self._peer_thread.start()
+        logger.info("node listening on %s:%s", self.host, self.port)
 
     def stop(self) -> None:
-        """Stop the TCP listener."""
+        """Stop the TCP listener and peer loop."""
         self._running = False
+        self._stop_event.set()
         if self._server_sock:
             try:
                 self._server_sock.close()
             except OSError:
                 pass
+        logger.info("node stopped %s:%s", self.host, self.port)
 
     def _accept_loop(self) -> None:
         while self._running:
             try:
-                conn, _ = self._server_sock.accept()
-                t = threading.Thread(target=self._handle_conn, args=(conn,), daemon=True)
+                conn, addr = self._server_sock.accept()
+                t = threading.Thread(
+                    target=self._handle_conn,
+                    args=(conn, addr),
+                    daemon=True,
+                )
                 t.start()
             except OSError:
                 break
 
-    def _handle_conn(self, conn: socket.socket) -> None:
+    def _peer_loop(self) -> None:
+        """Periodically ping peers and pull headers if they look ahead."""
+        while not self._stop_event.wait(self._peer_ping_interval):
+            if not self._running:
+                break
+            for host, port in self.list_peers():
+                if self.ping(host, port):
+                    try:
+                        self.sync_from(host, port)
+                    except Exception as e:
+                        logger.warning("background sync %s:%s failed: %s", host, port, e)
+
+    def _handle_conn(self, conn: socket.socket, addr: tuple) -> None:
+        peer_ip = addr[0] if addr else "unknown"
         try:
+            if not self._rate_limiter.allow(peer_ip):
+                logger.warning("rate limit exceeded for %s", peer_ip)
+                return
+
             msg = _recv_msg(conn)
             msg_type = msg.get("type")
+            logger.debug("inbound %s from %s", msg_type, peer_ip)
 
             if msg_type == "GET_CHAIN":
                 with self._lock:
                     chain_data = [block_to_dict(b) for b in self.chain]
                 _send_msg(conn, {"type": "CHAIN", "blocks": chain_data})
+
+            elif msg_type == "GET_HEADERS":
+                with self._lock:
+                    headers = [_header_dict(b) for b in self.chain]
+                _send_msg(conn, {"type": "HEADERS", "headers": headers})
+
+            elif msg_type == "GET_BLOCKS":
+                from_index = int(msg.get("from_index", 0))
+                if from_index < 0:
+                    from_index = 0
+                with self._lock:
+                    blocks = [block_to_dict(b) for b in self.chain[from_index:]]
+                _send_msg(conn, {"type": "BLOCKS", "blocks": blocks})
+
+            elif msg_type == "PING":
+                _send_msg(conn, {"type": "PONG", "nonce": msg.get("nonce")})
 
             elif msg_type == "NEW_BLOCK":
                 block = block_from_dict(msg["block"])
@@ -156,12 +302,20 @@ class Node:
             elif msg_type == "NEW_TRANSACTION":
                 tx = tx_from_dict(msg["tx"])
                 utxo_set = get_utxo_set(self.get_chain())
-                self.mempool.add(tx, utxo_set)  # silently discard invalid
+                ok, err = self.mempool.add(tx, utxo_set)
+                if not ok:
+                    logger.debug("rejected tx from %s: %s", peer_ip, err)
 
-        except Exception:
-            pass
+            else:
+                logger.debug("unknown message type %r from %s", msg_type, peer_ip)
+
+        except Exception as e:
+            logger.warning("connection error from %s: %s", peer_ip, e)
         finally:
-            conn.close()
+            try:
+                conn.close()
+            except OSError:
+                pass
 
     # ------------------------------------------------------------------
     # Block handling
@@ -186,9 +340,8 @@ class Node:
         """
         Handle a broadcast NEW_BLOCK message.
 
-        If the block connects cleanly to the current tip, validate and append it,
-        then clean the mempool. If it does not connect, trigger a full sync from
-        the sender — the peer may have a longer chain we haven't seen.
+        If the block connects cleanly to the current tip, append it.
+        Otherwise trigger sync from the sender (may use headers + incremental).
         """
         with self._lock:
             tip = self.chain[-1]
@@ -198,52 +351,141 @@ class Node:
             )
 
         if connects:
-            ok, _ = self.append_block(block)
-            # invalid block discarded silently (append_block returns False)
-            _ = ok
+            ok, err = self.append_block(block)
+            if ok:
+                logger.info("accepted block %s from network", block.index)
+            else:
+                logger.debug("rejected connecting block %s: %s", block.index, err)
         elif sender:
             try:
-                host, port = sender.split(":")
-                self.sync_from(host, int(port))
-            except Exception:
-                pass
+                host, port_s = sender.rsplit(":", 1)
+                port = int(port_s)
+                self.add_peer(host, port)
+                if self.sync_from(host, port):
+                    logger.info("synced from %s after non-connecting block", sender)
+            except Exception as e:
+                logger.warning("sync after NEW_BLOCK from %s failed: %s", sender, e)
 
     def _clean_mempool_after_block(self, block: Block) -> None:
-        """Remove transactions confirmed in `block` from the mempool."""
         tx_ids = [tx.tx_id for tx in block.transactions]
         self.mempool.remove(tx_ids)
 
     # ------------------------------------------------------------------
-    # Outbound: chain sync
+    # Keepalive
     # ------------------------------------------------------------------
+
+    def ping(self, host: str, port: int) -> bool:
+        """Send PING; return True if PONG received with matching nonce."""
+        nonce = uuid.uuid4().hex
+        resp = _request(host, port, {"type": "PING", "nonce": nonce})
+        if resp and resp.get("type") == "PONG" and resp.get("nonce") == nonce:
+            self._mark_peer_ok(host, port)
+            return True
+        return False
+
+    # ------------------------------------------------------------------
+    # Sync
+    # ------------------------------------------------------------------
+
+    def get_headers_from(self, host: str, port: int) -> Optional[List[dict]]:
+        """Fetch compact headers from a peer. None on failure."""
+        resp = _request(host, port, {"type": "GET_HEADERS"})
+        if not resp or resp.get("type") != "HEADERS":
+            return None
+        headers = resp.get("headers")
+        if not isinstance(headers, list):
+            return None
+        self._mark_peer_ok(host, port)
+        return headers
 
     def sync_from(self, host: str, port: int) -> bool:
         """
-        Request the full chain from a peer and replace local chain if:
-        - the peer chain is fully valid
-        - the peer chain is strictly longer than the local chain
+        Sync from a peer using headers first, then incremental blocks when
+        possible; fall back to full chain for reorgs / divergence.
 
-        On replacement, the mempool is revalidated against the new UTXO set.
-        Returns True if the local chain was replaced.
+        Returns True if the local chain was extended or replaced.
         """
-        try:
-            conn = socket.create_connection((host, port), timeout=5)
-            _send_msg(conn, {"type": "GET_CHAIN"})
-            resp = _recv_msg(conn)
-            conn.close()
-        except Exception:
+        headers = self.get_headers_from(host, port)
+        if headers is None:
+            # Fall back to full chain pull
+            return self._sync_full_chain(host, port)
+
+        if not headers:
             return False
 
-        if resp.get("type") != "CHAIN":
+        local = self.get_chain()
+        # Genesis must match
+        if headers[0].get("hash") != local[0].hash:
+            logger.warning("peer %s:%s has different genesis — rejecting", host, port)
+            return False
+
+        peer_len = len(headers)
+        local_len = len(local)
+
+        if peer_len <= local_len:
+            # Peer not longer; nothing to adopt
+            return False
+
+        # Check whether our tip is on the peer's chain (peer extends us)
+        our_tip_on_peer = (
+            local_len <= peer_len
+            and headers[local_len - 1].get("hash") == local[-1].hash
+        )
+
+        if our_tip_on_peer:
+            return self._sync_incremental(host, port, from_index=local_len)
+
+        # Diverged or we're on a shorter fork — full replace if peer longer
+        logger.info(
+            "chain divergence with %s:%s (local=%s peer=%s) — full sync",
+            host, port, local_len, peer_len,
+        )
+        return self._sync_full_chain(host, port)
+
+    def _sync_incremental(self, host: str, port: int, from_index: int) -> bool:
+        resp = _request(host, port, {"type": "GET_BLOCKS", "from_index": from_index})
+        if not resp or resp.get("type") != "BLOCKS":
+            return False
+        try:
+            new_blocks = [block_from_dict(b) for b in resp["blocks"]]
+        except Exception as e:
+            logger.warning("bad BLOCKS payload from %s:%s: %s", host, port, e)
+            return False
+
+        if not new_blocks:
+            return False
+
+        applied = 0
+        for block in new_blocks:
+            ok, err = self.append_block(block)
+            if not ok:
+                logger.warning(
+                    "incremental sync stopped at block %s: %s",
+                    getattr(block, "index", "?"), err,
+                )
+                break
+            applied += 1
+
+        if applied:
+            self._mark_peer_ok(host, port)
+            logger.info("incremental sync +%s blocks from %s:%s", applied, host, port)
+        return applied > 0
+
+    def _sync_full_chain(self, host: str, port: int) -> bool:
+        """Legacy full-chain pull; replace local if peer is valid and longer."""
+        resp = _request(host, port, {"type": "GET_CHAIN"})
+        if not resp or resp.get("type") != "CHAIN":
             return False
 
         try:
             peer_chain = [block_from_dict(b) for b in resp["blocks"]]
-        except Exception:
+        except Exception as e:
+            logger.warning("bad CHAIN payload from %s:%s: %s", host, port, e)
             return False
 
-        ok, _ = validate_chain(peer_chain)
+        ok, err = validate_chain(peer_chain)
         if not ok:
+            logger.warning("invalid peer chain from %s:%s: %s", host, port, err)
             return False
 
         replaced = False
@@ -253,9 +495,13 @@ class Node:
                 replaced = True
 
         if replaced:
-            # Revalidate mempool: drop txs whose UTXOs are now consumed
             new_utxo_set = get_utxo_set(self.get_chain())
             self.mempool.revalidate(new_utxo_set)
+            self._mark_peer_ok(host, port)
+            logger.info(
+                "replaced chain with peer %s:%s (length %s)",
+                host, port, len(peer_chain),
+            )
 
         return replaced
 
@@ -263,51 +509,39 @@ class Node:
     # Outbound: broadcast
     # ------------------------------------------------------------------
 
-    def broadcast_block(self, block: Block, peers: list[tuple[str, int]]) -> None:
-        """
-        Send a NEW_BLOCK message to each peer.
-
-        Includes sender address so the receiver can trigger a full sync
-        if the block does not connect to its current tip.
-        Failures are silently ignored — broadcast is best-effort.
-        """
+    def broadcast_block(
+        self,
+        block: Block,
+        peers: Optional[List[PeerAddr]] = None,
+    ) -> None:
+        """Send NEW_BLOCK to each peer (registered list if peers is None)."""
         block_data = block_to_dict(block)
         sender_addr = f"{self.host}:{self.port}"
-        for host, port in peers:
-            try:
-                conn = socket.create_connection((host, port), timeout=5)
-                _send_msg(conn, {
-                    "type": "NEW_BLOCK",
-                    "block": block_data,
-                    "sender": sender_addr,
-                })
-                conn.close()
-            except Exception:
-                pass
+        msg = {
+            "type": "NEW_BLOCK",
+            "block": block_data,
+            "sender": sender_addr,
+        }
+        for host, port in self._peer_targets(peers):
+            if _fire_and_forget(host, port, msg):
+                self._mark_peer_ok(host, port)
 
-    def broadcast_transaction(self, tx: Transaction, peers: list[tuple[str, int]]) -> None:
-        """
-        Send a NEW_TRANSACTION message to each peer.
-        Failures are silently ignored — broadcast is best-effort.
-        """
-        tx_data = tx_to_dict(tx)
-        for host, port in peers:
-            try:
-                conn = socket.create_connection((host, port), timeout=5)
-                _send_msg(conn, {"type": "NEW_TRANSACTION", "tx": tx_data})
-                conn.close()
-            except Exception:
-                pass
+    def broadcast_transaction(
+        self,
+        tx: Transaction,
+        peers: Optional[List[PeerAddr]] = None,
+    ) -> None:
+        """Send NEW_TRANSACTION to each peer."""
+        msg = {"type": "NEW_TRANSACTION", "tx": tx_to_dict(tx)}
+        for host, port in self._peer_targets(peers):
+            if _fire_and_forget(host, port, msg):
+                self._mark_peer_ok(host, port)
 
     # ------------------------------------------------------------------
     # Mempool interface
     # ------------------------------------------------------------------
 
     def add_transaction(self, tx: Transaction) -> Tuple[bool, Optional[str]]:
-        """
-        Validate and add a transaction to the local mempool.
-        Returns (True, None) on success or (False, reason) on rejection.
-        """
         utxo_set = get_utxo_set(self.get_chain())
         return self.mempool.add(tx, utxo_set)
 

@@ -51,9 +51,14 @@ Commands at the prompt:
 | `balance` | Show address and balance |
 | `chain` | Show tip height and hash |
 | `peers` | List configured peers |
+| `peer HOST:PORT` | Add a peer at runtime |
+| `ping` | Ping all peers |
 | `sync` | Pull longer chains from peers |
 | `save` | Force-write chain + wallet |
 | `quit` | Stop (auto-saves) |
+
+Logging: `--log-level DEBUG|INFO|WARNING|ERROR`. Background peer loop:
+disable with `--no-peer-loop`.
 
 **Note:** `wallet.json` is **unencrypted** (local demo only). Mine a few blocks
 first to fund the address before sending transactions.

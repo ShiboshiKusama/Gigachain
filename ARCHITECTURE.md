@@ -75,9 +75,27 @@ Max raw size: **520 bytes**. Empty string = no inscription.
 Minimal TCP protocol, one request/response per connection:
 
 - Framing: 4-byte big-endian length + UTF-8 JSON (`MAX_MESSAGE_SIZE` = 4 MiB)
-- `GET_CHAIN` / `CHAIN` — full chain sync
-- `NEW_BLOCK` — broadcast; receiver appends if tip connects, else syncs
-- `NEW_TRANSACTION` — mempool gossip
+- **Logging** via standard library (`gigachain.node` logger)
+- **Rate limit** inbound messages per remote IP
+- **Peer book** with optional background ping + light sync loop
+
+### Message types
+
+| Type | Direction | Purpose |
+|------|-----------|---------|
+| `GET_HEADERS` / `HEADERS` | sync | Compact tip comparison |
+| `GET_BLOCKS` / `BLOCKS` | sync | Incremental blocks from height N |
+| `GET_CHAIN` / `CHAIN` | sync | Full chain (reorg / fallback) |
+| `NEW_BLOCK` | gossip | Broadcast mined block |
+| `NEW_TRANSACTION` | gossip | Mempool gossip |
+| `PING` / `PONG` | keepalive | Liveness check |
+
+### Sync strategy
+
+1. `GET_HEADERS` — compare lengths and tip hashes  
+2. Same genesis + peer extends us → `GET_BLOCKS` from local height  
+3. Longer but diverged → full `GET_CHAIN` replace if valid  
+4. Different genesis → reject (separate network)
 
 Chain selection: **strictly longer valid chain** wins (equal work per block while
 difficulty is fixed).
@@ -100,6 +118,8 @@ Under `--data-dir` (default `./gigachain-data`):
 | `MAX_INSCRIPTION_SIZE` | 520 B | Per-tx inscription |
 | `MAX_MESSAGE_SIZE` | 4 MiB | Peer payload |
 | `MAX_FUTURE_SKEW` | 2 h | Block timestamp ceiling |
+| `RATE_LIMIT_MAX` | 60 / 10s | Inbound msgs per IP |
+| `PEER_PING_INTERVAL` | 15 s | Background peer probe |
 
 ## Data Flow
 
@@ -139,7 +159,7 @@ User creates signed transaction
 - Dynamic difficulty adjustment
 - Coinbase maturity
 - Same-block transaction chaining
-- Peer discovery / reconnect
+- Persistent peer discovery (DHT / DNS seeds)
 - Encrypted / hardware wallets
 - CPU-hard final hash function
 - Privacy (ring signatures, stealth addresses)

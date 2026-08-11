@@ -25,10 +25,11 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def start_node(chain=None) -> Node:
-    """Create and start a node on a free port."""
+def start_node(chain=None, **kwargs) -> Node:
+    """Create and start a node on a free port (peer loop off for stable tests)."""
     port = free_port()
-    node = Node("127.0.0.1", port, chain=chain)
+    kwargs.setdefault("enable_peer_loop", False)
+    node = Node("127.0.0.1", port, chain=chain, **kwargs)
     node.start()
     time.sleep(0.05)  # let the listener thread start
     return node
@@ -70,12 +71,14 @@ def test_block_round_trip_mined():
 # ---------------------------------------------------------------------------
 
 def test_sync_adopts_longer_chain():
-    # node1 has 3 extra mined blocks; node2 starts with only genesis
-    chain1 = [new_genesis("miner")]
+    # Same genesis required (different networks refuse each other).
+    # node1 has 3 extra mined blocks; node2 starts with only that genesis.
+    genesis = new_genesis("miner")
+    chain1 = [genesis]
     mine_n_blocks(chain1, 3)
 
     node1 = start_node(chain=chain1)
-    node2 = start_node()
+    node2 = start_node(chain=[genesis])
 
     try:
         assert node2.chain_length() == 1
@@ -296,11 +299,12 @@ def test_new_block_triggers_sync_when_not_connecting():
 
 
 def test_node_serves_chain_to_multiple_clients():
-    chain = [new_genesis("miner")]
+    genesis = new_genesis("miner")
+    chain = [genesis]
     mine_n_blocks(chain, 2)
     node = start_node(chain=chain)
 
-    clients = [start_node() for _ in range(3)]
+    clients = [start_node(chain=[genesis]) for _ in range(3)]
     try:
         for client in clients:
             replaced = client.sync_from(node.host, node.port)
