@@ -38,15 +38,9 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 - [x] Mempool / txs-per-block caps
 - [x] CLI: fees, data-dir, save on exit
 
-### Tooling
-
-- [x] Interactive `run_node.py`
-- [x] Local `explorer.py`
-- [x] Pytest suite (100+ tests)
-
 ---
 
-## Next up
+## Earlier milestones (complete)
 
 ### Milestone 3 — Network quality
 
@@ -65,10 +59,16 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 
 ### Milestone 5 — Product polish
 
-- [ ] Encrypted wallet or OS keychain integration
-- [ ] Explorer wired to live node data dir (not only demo seed)
-- [ ] Simple install entry points (`pip install -e .`)
-- [ ] Keep SPEC.md aligned or replace with versioned protocol doc
+- [x] Password-encrypted wallet files (PBKDF2 + HMAC, stdlib)
+- [x] Explorer `--data-dir` live mode (reload on chain.json change)
+- [x] `pyproject.toml` + `gigachain-node` / `gigachain-explorer` entry points
+- [x] `PROTOCOL.md` v0.1 (SPEC.md points here)
+
+### Tooling (also done)
+
+- [x] Interactive `run_node.py` / `gigachain-node`
+- [x] Local `explorer.py` / `gigachain-explorer`
+- [x] Pytest suite (170+ tests)
 
 ---
 
@@ -92,10 +92,10 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 
 A stranger can:
 
-1. `pip install -r requirements.txt`
-2. Run two nodes with separate `--data-dir`s
+1. `pip install -e ".[dev]"`
+2. Run two nodes with separate `--data-dir`s (optional encrypted wallets)
 3. Mine, send with a fee, restart both, and keep balances
-4. Browse a chain in the explorer
-5. Read ARCHITECTURE.md and understand current limits
+4. Browse a live chain with `gigachain-explorer --data-dir …`
+5. Read PROTOCOL.md / ARCHITECTURE.md and understand current limits
 
-Persistence + hardening + docs bring us close; Milestone 3–4 tighten the network story.
+**Milestones 1–5 meet this bar** for a local multi-node prototype.
