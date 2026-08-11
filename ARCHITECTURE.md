@@ -165,11 +165,9 @@ User creates signed transaction
 
 ## Intentionally Deferred
 
-- Dynamic difficulty adjustment
-- Coinbase maturity
-- Same-block transaction chaining
 - Persistent peer discovery (DHT / DNS seeds)
 - Encrypted / hardware wallets
 - CPU-hard final hash function
 - Privacy (ring signatures, stealth addresses)
 - Production crypto library (`cryptography` / libsecp256k1)
+- Cumulative-work chain selection (still longest-chain while difficulty varies)
