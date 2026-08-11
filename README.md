@@ -33,11 +33,14 @@ pytest tests/ -v
 
 ```bash
 # Terminal 1
-python run_node.py --port 9333
+python run_node.py --port 9333 --data-dir ./data-node1
 
 # Terminal 2 (peer of the first)
-python run_node.py --port 9334 --peers 127.0.0.1:9333
+python run_node.py --port 9334 --data-dir ./data-node2 --peers 127.0.0.1:9333
 ```
+
+Chain and wallet are stored under `--data-dir` (`chain.json`, `wallet.json`).
+Restarting with the same directory keeps your keys and chain.
 
 Commands at the prompt:
 
@@ -49,10 +52,11 @@ Commands at the prompt:
 | `chain` | Show tip height and hash |
 | `peers` | List configured peers |
 | `sync` | Pull longer chains from peers |
-| `quit` | Stop |
+| `save` | Force-write chain + wallet |
+| `quit` | Stop (auto-saves) |
 
-**Note:** Each run generates a fresh wallet (not persisted yet). Mine a few
-blocks first to fund the address before sending transactions.
+**Note:** `wallet.json` is **unencrypted** (local demo only). Mine a few blocks
+first to fund the address before sending transactions.
 
 ## Block explorer
 
@@ -83,9 +87,11 @@ SPEC.md             Early-phase protocol notes (partially superseded by code)
 | `MAX_INSCRIPTION_SIZE` | 520 bytes |
 | `MAX_FUTURE_SKEW` | 2 hours |
 | `MAX_MESSAGE_SIZE` | 4 MiB |
+| `MAX_TXS_PER_BLOCK` | 100 |
+| `MAX_MEMPOOL_SIZE` | 1000 |
 
 ## Status
 
 Prototype / research chain. Not mainnet software. See `ARCHITECTURE.md` and
-`ROADMAP.md` for design intent and remaining work (persistence, difficulty
-adjustment, peer discovery, privacy research).
+`ROADMAP.md` for design intent and remaining work (difficulty adjustment,
+peer discovery, privacy research).

@@ -5,7 +5,7 @@ from .block import (
     Block, Transaction, Output,
     compute_block_hash, compute_merkle_root,
     meets_target, COINBASE_TX_ID, DIFFICULTY, BLOCK_REWARD,
-    MAX_FUTURE_SKEW,
+    MAX_FUTURE_SKEW, MAX_TXS_PER_BLOCK,
 )
 from .validation import is_coinbase, validate_regular_transaction
 
@@ -91,10 +91,18 @@ def _validate_block(block: Block, previous: Optional[Block], utxos_before_block:
         if out.amount <= 0:
             return f"block {block.index}: coinbase output amount must be positive, got {out.amount}"
 
+    # Cap non-coinbase transactions per block
+    non_coinbase = block.transactions[1:]
+    if len(non_coinbase) > MAX_TXS_PER_BLOCK:
+        return (
+            f"block {block.index}: too many transactions "
+            f"({len(non_coinbase)} > {MAX_TXS_PER_BLOCK})"
+        )
+
     # Validate non-coinbase transactions and accumulate fees
     spent_in_block: set[tuple[str, int]] = set()
     total_fees = 0
-    for tx in block.transactions[1:]:
+    for tx in non_coinbase:
         if is_coinbase(tx):
             return f"block {block.index}: only first transaction may be coinbase"
 

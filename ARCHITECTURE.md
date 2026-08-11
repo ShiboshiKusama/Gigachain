@@ -1,68 +1,125 @@
 # Architecture
 
-Gigachain is a proof-of-work blockchain designed for normal computer mining. No specialized hardware should be required as a long-term goal.
+Gigachain is a proof-of-work blockchain designed for normal computer mining.
+No specialized hardware should be required as a long-term goal.
+
+**Status:** local multi-node prototype (v0.x). Not mainnet software.
 
 ## Transaction Model
 
-Gigachain uses a **UTXO model** (Unspent Transaction Output), similar to Bitcoin. Coins exist as discrete outputs, not account balances. Each transaction consumes one or more UTXOs as inputs and creates new UTXOs as outputs. This model cleanly supports future features like signatures, privacy, and scripting.
+Gigachain uses a **UTXO model** (Unspent Transaction Output), similar to Bitcoin.
+Coins exist as discrete outputs, not account balances. Each transaction consumes
+one or more UTXOs as inputs and creates new UTXOs as outputs.
 
-Phase 1 uses a simplified UTXO structure without signatures. Signatures are added in Phase 3.
+Transactions are **ECDSA-signed** (secp256k1). All inputs in a transaction carry
+the same signature over the full content (inputs, outputs, optional inscription
+data). Signatures are excluded from `tx_id` computation.
+
+Output amounts must be **strictly positive**. Fees are `sum(inputs) - sum(outputs)`
+and are claimed by the miner in the coinbase.
 
 ## Components
 
-- **Block** — header (index, timestamp, previous hash, nonce, merkle root) plus a list of transactions
-- **Blockchain** — ordered chain of blocks linked by hash; each block commits to the one before it
-- **UTXO Set** — the set of all unspent outputs; determines valid spends
-- **Mempool** — unconfirmed transactions waiting to be mined into a block
-- **Proof of Work** — miners search for a nonce such that the block hash meets a difficulty target
-- **Peer Network** — nodes share blocks and transactions (Phase 4+)
+| Component | Module | Role |
+|-----------|--------|------|
+| Block / Tx | `block.py` | Header, merkle root, hashing, coinbase |
+| Chain | `chain.py` | Validation, UTXO set, append |
+| Validation | `validation.py` | Shared tx rules (chain + mempool) |
+| Miner | `miner.py` | PoW loop (SHA-256 prototype) |
+| Wallet | `wallet.py` | Keys, addresses, sign/verify |
+| Mempool | `mempool.py` | Pending txs, fee ordering, size cap |
+| Node | `node.py` | TCP P2P, sync, broadcast |
+| Serialization | `serialization.py` | JSON dicts for transport/disk |
+| Storage | `storage.py` | Persist chain + wallet |
+| Inscriptions | `inscription.py` | Optional hex data + indexer |
+| Explorer | `explorer.py` | Local HTTP demo UI |
+| CLI | `run_node.py` | Interactive node runner |
 
 ## Hashing
 
-SHA-256 is used only as a **learning prototype** in early phases. The final chain hash function must be CPU-friendly and resistant to ASIC and GPU optimization. The hash function choice will be evaluated before any real network launch.
+SHA-256 is a **learning prototype only**. The final chain hash function must be
+CPU-friendly and resistant to ASIC/GPU optimization. Choice is deferred until
+before any real network launch.
+
+Block hash preimage:
+
+```
+SHA256("{index}:{timestamp}:{previous_hash}:{nonce}:{merkle_root}")
+```
 
 ## Mining Difficulty
 
-Difficulty defines how hard it is to produce a valid block hash. A block is valid when its hash has at least N leading zero bits (or equivalently, N leading hex zeros).
+A block is valid when its hash starts with `DIFFICULTY` leading hex zeros
+(currently **4**). Difficulty is a fixed global constant. Dynamic adjustment
+based on target block time is planned later.
 
-- **Phase 1** — difficulty is not enforced (nonce is always 0; no mining loop)
-- **Phase 2** — difficulty is a fixed constant; the miner increments the nonce until the hash meets the target
-- **Later phases** — dynamic difficulty adjustment based on average block time
+Genesis is not required to meet the difficulty target.
 
-## Merkle Root
+## Coinbase
 
-The merkle root is a single hash that commits to all transactions in the block. It is built by hashing pairs of transaction hashes up a binary tree until one root hash remains. If the transaction count is odd, the last hash is duplicated before pairing.
+Every block’s first transaction is a coinbase:
 
-This allows a node to verify that a specific transaction is in a block without downloading all transactions.
+- Sentinel input `tx_id = 0…0`, `output_index = block height` (unique per height)
+- Pays `BLOCK_REWARD + total_fees` to the miner address
+- Unsigned
 
-## Coinbase Transaction
+(SPEC Phase 1 said “no inputs”; the sentinel input is the production rule.)
 
-Every block must include a coinbase transaction as its first transaction. The coinbase:
+## Inscriptions
 
-- Has no inputs
-- Creates new coins as the block reward (a fixed constant per block)
-- Pays the reward to the miner's address
-- Is the only transaction permitted to create coins from nothing
+Optional `data` field on transactions (hex). Included in `tx_id` and signatures.
+Max raw size: **520 bytes**. Empty string = no inscription.
+
+## Peer Network
+
+Minimal TCP protocol, one request/response per connection:
+
+- Framing: 4-byte big-endian length + UTF-8 JSON (`MAX_MESSAGE_SIZE` = 4 MiB)
+- `GET_CHAIN` / `CHAIN` — full chain sync
+- `NEW_BLOCK` — broadcast; receiver appends if tip connects, else syncs
+- `NEW_TRANSACTION` — mempool gossip
+
+Chain selection: **strictly longer valid chain** wins (equal work per block while
+difficulty is fixed).
+
+## Persistence
+
+Under `--data-dir` (default `./gigachain-data`):
+
+| File | Contents |
+|------|----------|
+| `chain.json` | Full chain; re-validated on load |
+| `wallet.json` | Unencrypted private key hex (**dev only**) |
+
+## Resource Caps
+
+| Constant | Default | Purpose |
+|----------|---------|---------|
+| `MAX_TXS_PER_BLOCK` | 100 | Non-coinbase txs per block |
+| `MAX_MEMPOOL_SIZE` | 1000 | Pending txs per node |
+| `MAX_INSCRIPTION_SIZE` | 520 B | Per-tx inscription |
+| `MAX_MESSAGE_SIZE` | 4 MiB | Peer payload |
+| `MAX_FUTURE_SKEW` | 2 h | Block timestamp ceiling |
 
 ## Data Flow
 
 ```
-User creates transaction
+User creates signed transaction
         |
         v
-   Mempool (pending UTXOs)
+   Mempool (validate + fee sort)
         |
         v
-   Miner selects transactions, builds block candidate
+   Miner selects ≤ MAX_TXS_PER_BLOCK, builds block + coinbase
         |
         v
-   Proof-of-Work loop (increment nonce until target met)
+   PoW loop (nonce until target met)
         |
         v
-   Valid block appended to local chain
+   append_block → validate → update chain → clean mempool → save disk
         |
         v
-   Block broadcast to peers  [Phase 4+]
+   Broadcast NEW_BLOCK to peers
 ```
 
 ## Key Design Decisions
@@ -70,25 +127,20 @@ User creates transaction
 | Decision | Choice |
 |---|---|
 | Transaction model | UTXO |
-| Mining | CPU-friendly PoW; final hash function TBD |
-| Chain selection | Longest valid chain (most cumulative work) |
-| Signatures | ECDSA, added in Phase 3 |
-| Inscriptions | Future feature via transaction data extension or commit/reveal |
-| Privacy | Future research phase, Monero-inspired (ring signatures, stealth addresses) |
+| Mining | CPU-oriented PoW; hash TBD for mainnet |
+| Chain selection | Longest valid chain |
+| Signatures | ECDSA secp256k1; one sig over full tx |
+| Inscriptions | Hex `data` field, size-capped |
+| Privacy | Future research (not implemented) |
+| Persistence | JSON files, unencrypted wallet |
 
-## Phase Boundaries
+## Intentionally Deferred
 
-- **Phase 1** — local only, no networking, no signatures, no real mining; validates chain structure
-- **Phase 2** — adds PoW loop and block rewards; SHA-256 acceptable as a temporary stand-in
-- **Phase 3** — adds key pairs, ECDSA signing, and real UTXO validation
-- **Phase 4** — adds peer-to-peer networking and chain sync
-- **Phase 5** — adds inscription protocol
-- **Phase 6** — privacy research and prototyping
-
-## What Is Intentionally Deferred
-
-- Signature validation (Phase 3)
-- Real CPU-optimized hash function (evaluated before mainnet)
-- Networking (Phase 4)
-- Inscriptions (Phase 5)
-- Privacy (Phase 6)
+- Dynamic difficulty adjustment
+- Coinbase maturity
+- Same-block transaction chaining
+- Peer discovery / reconnect
+- Encrypted / hardware wallets
+- CPU-hard final hash function
+- Privacy (ring signatures, stealth addresses)
+- Production crypto library (`cryptography` / libsecp256k1)

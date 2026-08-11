@@ -8,3 +8,7 @@ dist/
 build/
 .venv/
 venv/
+gigachain-data/
+**/gigachain-data/
+data-node*/
+*.tmp
