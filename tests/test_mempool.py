@@ -158,7 +158,7 @@ def test_reject_double_spend_in_mempool():
     ok2, err2 = mp.add(tx2, utxos)
     assert ok1
     assert not ok2
-    assert "already claimed" in err2
+    assert "double-spend" in err2
 
 
 def test_reject_outputs_exceed_inputs():

@@ -1,12 +1,13 @@
+import time
 from typing import Optional, Tuple
 
 from .block import (
-    Block, Transaction, Input, Output,
+    Block, Transaction, Output,
     compute_block_hash, compute_merkle_root,
     meets_target, COINBASE_TX_ID, DIFFICULTY, BLOCK_REWARD,
+    MAX_FUTURE_SKEW,
 )
-from .wallet import verify_transaction_signature, public_key_hex_to_address
-from .inscription import MAX_INSCRIPTION_SIZE
+from .validation import is_coinbase, validate_regular_transaction
 
 
 # ---------------------------------------------------------------------------
@@ -34,11 +35,6 @@ def get_utxo_set(chain: list[Block]) -> dict[tuple[str, int], Output]:
 # Validation helpers
 # ---------------------------------------------------------------------------
 
-def _is_coinbase(tx: Transaction) -> bool:
-    """A coinbase transaction has exactly one input with the sentinel tx_id."""
-    return len(tx.inputs) == 1 and tx.inputs[0].tx_id == COINBASE_TX_ID
-
-
 def _validate_block(block: Block, previous: Optional[Block], utxos_before_block: dict) -> Optional[str]:
     """Return an error string or None if valid."""
 
@@ -55,6 +51,14 @@ def _validate_block(block: Block, previous: Optional[Block], utxos_before_block:
             return f"block {block.index}: previous_hash mismatch"
         if block.timestamp < previous.timestamp:
             return f"block {block.index}: timestamp must not decrease"
+
+    # Reject timestamps too far in the future (applies to all blocks)
+    now = int(time.time())
+    if block.timestamp > now + MAX_FUTURE_SKEW:
+        return (
+            f"block {block.index}: timestamp {block.timestamp} is more than "
+            f"{MAX_FUTURE_SKEW}s ahead of local time"
+        )
 
     # Hash integrity — always recompute, never trust stored value
     expected_hash = compute_block_hash(block)
@@ -73,7 +77,7 @@ def _validate_block(block: Block, previous: Optional[Block], utxos_before_block:
     # Transactions: must have at least one; first must be coinbase
     if not block.transactions:
         return f"block {block.index}: must have at least one transaction (coinbase)"
-    if not _is_coinbase(block.transactions[0]):
+    if not is_coinbase(block.transactions[0]):
         return f"block {block.index}: first transaction must be a coinbase"
 
     # Coinbase input must encode this block's index
@@ -81,78 +85,28 @@ def _validate_block(block: Block, previous: Optional[Block], utxos_before_block:
     if coinbase_height != block.index:
         return f"block {block.index}: coinbase input encodes wrong block height ({coinbase_height})"
 
+    # Coinbase outputs must be positive
+    coinbase = block.transactions[0]
+    for out in coinbase.outputs:
+        if out.amount <= 0:
+            return f"block {block.index}: coinbase output amount must be positive, got {out.amount}"
+
     # Validate non-coinbase transactions and accumulate fees
     spent_in_block: set[tuple[str, int]] = set()
     total_fees = 0
     for tx in block.transactions[1:]:
-        # Inscription data: must be valid hex and within size limit
-        if tx.data:
-            try:
-                raw = bytes.fromhex(tx.data)
-            except ValueError:
-                return f"block {block.index} tx {tx.tx_id}: inscription data is not valid hex"
-            if len(raw) > MAX_INSCRIPTION_SIZE:
-                return (
-                    f"block {block.index} tx {tx.tx_id}: "
-                    f"inscription data exceeds {MAX_INSCRIPTION_SIZE} bytes"
-                )
-        if _is_coinbase(tx):
+        if is_coinbase(tx):
             return f"block {block.index}: only first transaction may be coinbase"
 
-        input_total = 0
+        error, fee = validate_regular_transaction(tx, utxos_before_block, spent_in_block)
+        if error:
+            return f"block {block.index} tx {tx.tx_id}: {error}"
+
         for inp in tx.inputs:
-            key = (inp.tx_id, inp.output_index)
-
-            # UTXO must exist
-            if key not in utxos_before_block:
-                return f"block {block.index} tx {tx.tx_id}: input {key} not in UTXO set"
-
-            # No double-spend within the same block
-            if key in spent_in_block:
-                return f"block {block.index} tx {tx.tx_id}: double-spend of {key}"
-            spent_in_block.add(key)
-
-            utxo = utxos_before_block[key]
-
-            # Signature must be present
-            if not inp.signature or not inp.public_key:
-                return (
-                    f"block {block.index} tx {tx.tx_id}: "
-                    f"input {key} is missing signature or public key"
-                )
-
-            # Public key must match the UTXO's recipient address
-            derived = public_key_hex_to_address(inp.public_key)
-            if derived is None:
-                return (
-                    f"block {block.index} tx {tx.tx_id}: "
-                    f"input {key} has invalid public key"
-                )
-
-            if derived != utxo.recipient:
-                return (
-                    f"block {block.index} tx {tx.tx_id}: "
-                    f"input {key} public key does not match UTXO recipient"
-                )
-
-            # Signature must be valid over the transaction content (including data)
-            if not verify_transaction_signature(
-                inp.signature, inp.public_key, tx.inputs, tx.outputs, tx.data
-            ):
-                return (
-                    f"block {block.index} tx {tx.tx_id}: "
-                    f"input {key} has invalid signature"
-                )
-
-            input_total += utxo.amount
-
-        output_total = sum(o.amount for o in tx.outputs)
-        if input_total < output_total:
-            return f"block {block.index} tx {tx.tx_id}: outputs exceed inputs"
-        total_fees += input_total - output_total
+            spent_in_block.add((inp.tx_id, inp.output_index))
+        total_fees += fee
 
     # Coinbase reward must equal BLOCK_REWARD + total fees collected
-    coinbase = block.transactions[0]
     coinbase_total = sum(o.amount for o in coinbase.outputs)
     expected_reward = BLOCK_REWARD + total_fees
     if coinbase_total != expected_reward:

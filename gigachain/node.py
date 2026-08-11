@@ -7,6 +7,7 @@ Transport
 ---------
 Each connection carries exactly one message, then closes.
 Message framing: 4-byte big-endian length prefix + UTF-8 JSON payload.
+Payload size is capped at MAX_MESSAGE_SIZE.
 
 Message types
 -------------
@@ -37,7 +38,7 @@ import socket
 import threading
 from typing import Optional, List, Tuple
 
-from .block import Block, Transaction, new_genesis
+from .block import Block, Transaction, new_genesis, MAX_MESSAGE_SIZE
 from .chain import add_block, validate_chain, get_utxo_set
 from .mempool import Mempool
 from .serialization import block_to_dict, block_from_dict, tx_to_dict, tx_from_dict
@@ -49,12 +50,24 @@ from .serialization import block_to_dict, block_from_dict, tx_to_dict, tx_from_d
 
 def _send_msg(sock: socket.socket, data: dict) -> None:
     payload = json.dumps(data).encode("utf-8")
+    if len(payload) > MAX_MESSAGE_SIZE:
+        raise ValueError(
+            f"message payload {len(payload)} bytes exceeds MAX_MESSAGE_SIZE "
+            f"({MAX_MESSAGE_SIZE})"
+        )
     sock.sendall(len(payload).to_bytes(4, "big") + payload)
 
 
 def _recv_msg(sock: socket.socket) -> dict:
     raw_len = _recv_exact(sock, 4)
     length = int.from_bytes(raw_len, "big")
+    if length > MAX_MESSAGE_SIZE:
+        raise ValueError(
+            f"peer announced message length {length} exceeds MAX_MESSAGE_SIZE "
+            f"({MAX_MESSAGE_SIZE})"
+        )
+    if length == 0:
+        raise ValueError("empty message payload")
     payload = _recv_exact(sock, length)
     return json.loads(payload.decode("utf-8"))
 
@@ -154,6 +167,21 @@ class Node:
     # Block handling
     # ------------------------------------------------------------------
 
+    def append_block(self, block: Block) -> Tuple[bool, Optional[str]]:
+        """
+        Thread-safe validate-and-append for a locally mined or verified block.
+
+        On success, removes confirmed transactions from the mempool.
+        Returns (True, None) or (False, error_reason).
+        """
+        with self._lock:
+            try:
+                add_block(self.chain, block)
+            except ValueError as e:
+                return False, str(e)
+        self._clean_mempool_after_block(block)
+        return True, None
+
     def _handle_new_block(self, block: Block, sender: Optional[str]) -> None:
         """
         Handle a broadcast NEW_BLOCK message.
@@ -170,15 +198,9 @@ class Node:
             )
 
         if connects:
-            accepted = False
-            with self._lock:
-                try:
-                    add_block(self.chain, block)
-                    accepted = True
-                except (ValueError, Exception):
-                    pass  # invalid block — discard silently
-            if accepted:
-                self._clean_mempool_after_block(block)
+            ok, _ = self.append_block(block)
+            # invalid block discarded silently (append_block returns False)
+            _ = ok
         elif sender:
             try:
                 host, port = sender.split(":")

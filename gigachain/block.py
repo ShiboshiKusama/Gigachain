@@ -18,6 +18,12 @@ DIFFICULTY = 4
 
 COINBASE_TX_ID = "0" * 64  # sentinel: marks a coinbase input
 
+# Reject blocks whose timestamp is more than this many seconds ahead of local time.
+MAX_FUTURE_SKEW = 2 * 3600  # 2 hours
+
+# Max JSON payload size for a single peer message (length-prefix framing).
+MAX_MESSAGE_SIZE = 4 * 1024 * 1024  # 4 MiB
+
 
 # ---------------------------------------------------------------------------
 # Data structures
