@@ -6,7 +6,8 @@ CPU-mineable proof-of-work blockchain prototype (UTXO model).
 > will be chosen before any real network launch.
 
 **Protocol:** see [PROTOCOL.md](PROTOCOL.md) (v0.1). Design notes in
-[ARCHITECTURE.md](ARCHITECTURE.md). Roadmap in [ROADMAP.md](ROADMAP.md).
+[ARCHITECTURE.md](ARCHITECTURE.md). Privacy research in
+[RESEARCH_PRIVACY.md](RESEARCH_PRIVACY.md). Roadmap in [ROADMAP.md](ROADMAP.md).
 
 ## Install
 

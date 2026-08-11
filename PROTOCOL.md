@@ -12,7 +12,7 @@ Gigachain is a UTXO proof-of-work chain for local multi-node demos.
 | Hash (block / merkle / tx_id) | SHA-256 (prototype placeholder) |
 | Signatures | ECDSA secp256k1 (DER) |
 | Addresses | `SHA256(compressed_pubkey)[:40]` hex |
-| Chain selection | Longest valid chain |
+| Chain selection | Most cumulative work (then length, then tip hash) |
 | Storage | JSON files under `--data-dir` |
 
 ## Constants
@@ -97,8 +97,18 @@ One JSON message per connection. Framing: 4-byte big-endian length + UTF-8 body.
 | `NEW_TRANSACTION` | Mempool gossip |
 | `PING` / `PONG` | Keepalive |
 
-Sync: headers first; incremental if peer extends tip; full chain on fork;
-reject different genesis. Inbound rate limit per IP.
+Sync: headers first; incremental if peer extends tip; full chain on fork or
+when work may differ; adopt peer only if `is_better_chain` (more cumulative
+work). Reject different genesis. Inbound rate limit per IP.
+
+### Cumulative work
+
+```
+work(block at height h) = 16 ** expected_difficulty(prefix, h)   # h > 0
+chain_work = sum of work over non-genesis blocks
+```
+
+Genesis contributes 0 work.
 
 ## Wallet files
 
@@ -107,9 +117,13 @@ reject different genesis. Inbound rate limit per IP.
 | 1 | `{private_key_hex, address}` plaintext |
 | 2 | PBKDF2 + keystream + HMAC encrypted private key |
 
+## Privacy (experimental, non-consensus)
+
+Optional stealth one-time addresses: `gigachain.privacy_stealth`  
+Research notes: [RESEARCH_PRIVACY.md](RESEARCH_PRIVACY.md)
+
 ## Explicit non-goals (v0.1)
 
 - Mainnet security / ASIC-resistant final hash
-- Privacy (rings, stealth, confidential amounts)
-- Cumulative-work selection under variable difficulty
+- Mandatory privacy (rings / confidential amounts in consensus)
 - DHT peer discovery
