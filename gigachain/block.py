@@ -37,11 +37,13 @@ MAX_TXS_PER_BLOCK = 100          # non-coinbase txs a miner may include
 MAX_MEMPOOL_SIZE = 1000          # pending txs retained per node
 MAX_BLOCK_BYTES = 100_000        # max JSON-serialized block size (bytes)
 
-# Networking (Milestone 3)
+# Networking (Milestone 3 / 8)
 RATE_LIMIT_MAX = 60              # max inbound messages per IP per window
 RATE_LIMIT_WINDOW = 10.0         # seconds
 PEER_PING_INTERVAL = 15.0        # seconds between keepalive / sync probes
 CONNECT_TIMEOUT = 5.0            # seconds for outbound TCP
+MAX_PEERS = 50                   # hard cap on peer book size
+MAX_PEERS_EXCHANGE = 32          # max peers returned in PEERS message
 
 
 # ---------------------------------------------------------------------------

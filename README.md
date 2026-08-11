@@ -39,8 +39,11 @@ pytest tests/ -q
 # Terminal 1
 gigachain-node --port 9333 --data-dir ./data-node1
 
-# Terminal 2
+# Terminal 2 (CLI peer and/or seeds)
 gigachain-node --port 9334 --data-dir ./data-node2 --peers 127.0.0.1:9333
+
+# Optional: data-dir/seeds.txt  (one host:port per line)
+# Discovered peers are saved to data-dir/peers.json
 ```
 
 ### Encrypted wallet (optional)
@@ -63,11 +66,12 @@ Without a password, wallets remain plaintext v1 (local demo only).
 | `tx ADDR AMOUNT [FEE]` | Send coins (optional fee) |
 | `balance` | Show address and balance |
 | `chain` | Show tip height and hash |
-| `peers` | List configured peers |
+| `peers` | List peer book |
 | `peer HOST:PORT` | Add a peer at runtime |
+| `discover` | Exchange peer lists with known peers |
 | `ping` | Ping all peers |
-| `sync` | Pull longer chains from peers |
-| `save` | Force-write chain + wallet |
+| `sync` | Pull higher-work chains from peers |
+| `save` | Force-write chain + wallet + peers |
 | `quit` | Stop (auto-saves) |
 
 Logging: `--log-level DEBUG|INFO|WARNING|ERROR`.  

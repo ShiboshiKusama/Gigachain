@@ -96,12 +96,21 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 - [ ] Silent-payments-style scanning without `st1`/`st2` markers
 - [ ] (Not recommended for Gigachain v0) rings / confidential amounts
 
+### Milestone 8 — Seed-node peer discovery
+
+- [x] `seeds.txt` + `peers.json` persistence
+- [x] `GET_PEERS` / `PEERS` exchange
+- [x] `Node.bootstrap()` / `exchange_peers()` / peer book cap
+- [x] `run_node --seeds` + `discover` REPL command
+
+---
+
 ### Mainnet blockers (explicit non-goals for v0)
 
 - [ ] Final CPU-hard hash function evaluation
 - [ ] Switch off pure-Python `ecdsa` for production crypto
 - [ ] External review (threat model draft exists)
-- [ ] DHT / seed-node peer discovery
+- [ ] Full DHT (seed files + gossip is enough for local nets)
 
 ---
 

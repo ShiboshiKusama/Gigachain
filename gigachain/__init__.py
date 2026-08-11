@@ -28,6 +28,8 @@ from .block import (
     RATE_LIMIT_WINDOW,
     PEER_PING_INTERVAL,
     CONNECT_TIMEOUT,
+    MAX_PEERS,
+    MAX_PEERS_EXCHANGE,
 )
 from .chain import (
     add_block,
@@ -93,3 +95,13 @@ from .storage import (
 )
 from .rate_limit import RateLimiter
 from .crypto_util import encrypt_private_key_hex, decrypt_private_key_hex
+from .peers import (
+    parse_peer_addr,
+    parse_peer_list,
+    format_peer_addr,
+    load_seeds_file,
+    load_seeds_from_data_dir,
+    load_peers,
+    save_peers,
+    merge_peer_lists,
+)

@@ -82,7 +82,7 @@ Minimal TCP protocol, one request/response per connection:
 - Framing: 4-byte big-endian length + UTF-8 JSON (`MAX_MESSAGE_SIZE` = 4 MiB)
 - **Logging** via standard library (`gigachain.node` logger)
 - **Rate limit** inbound messages per remote IP
-- **Peer book** with optional background ping + light sync loop
+- **Peer book** with seeds, `peers.json`, `GET_PEERS` gossip, background ping/sync
 
 ### Message types
 
