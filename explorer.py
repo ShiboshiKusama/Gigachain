@@ -26,6 +26,8 @@ from gigachain.inscription import make_inscription_tx, Indexer
 
 def build_demo_chain():
     """Mine a few blocks with real transactions and one inscription."""
+    from gigachain import COINBASE_MATURITY
+
     alice = Wallet.generate()
     bob = Wallet.generate()
     miner = Wallet.generate()
@@ -33,15 +35,33 @@ def build_demo_chain():
     genesis = new_genesis(miner.address)
     chain = [genesis]
 
-    # Block 1 — coinbase only
-    b1 = mine_block(genesis, [], miner.address)
-    add_block(chain, b1)
+    def mine_empty(n=1):
+        for _ in range(n):
+            b = mine_block(chain[-1], [], miner.address, chain=chain)
+            add_block(chain, b)
 
-    # Block 2 — miner sends 10 to alice, keeps change
+    # Block 1 — coinbase only, then mature before spending
+    b1 = mine_block(chain[-1], [], miner.address, chain=chain)
+    add_block(chain, b1)
+    if COINBASE_MATURITY > 1:
+        mine_empty(COINBASE_MATURITY - 1)
+
+    # Miner sends 10 to alice, keeps change
     utxos = get_utxo_set(chain)
     (m_tx_id, m_out_idx), m_utxo = next(
-        (k, v) for k, v in utxos.items() if v.recipient == miner.address
+        (k, v) for k, v in utxos.items()
+        if v.recipient == miner.address and not v.is_coinbase or (
+            v.recipient == miner.address and chain[-1].index + 1 >= v.height + COINBASE_MATURITY
+        )
     )
+    # Prefer a mature miner UTXO (largest)
+    mature_miner = [
+        (k, v) for k, v in utxos.items()
+        if v.recipient == miner.address
+        and (not v.is_coinbase or chain[-1].index + 1 >= v.height + COINBASE_MATURITY)
+    ]
+    (m_tx_id, m_out_idx), m_utxo = max(mature_miner, key=lambda kv: kv[1].amount)
+
     inp_a = Input(tx_id=m_tx_id, output_index=m_out_idx)
     outs_a = [
         Output(recipient=alice.address, amount=10),
@@ -52,10 +72,10 @@ def build_demo_chain():
     inp_a.public_key = miner.public_key_hex()
     tx_a = Transaction(inputs=[inp_a], outputs=outs_a)
 
-    b2 = mine_block(b1, [tx_a], miner.address, fees=1)
+    b2 = mine_block(chain[-1], [tx_a], miner.address, fees=1, chain=chain)
     add_block(chain, b2)
 
-    # Block 3 — alice sends 5 to bob with an inscription
+    # Alice sends 5 to bob with an inscription (non-coinbase → immediately spendable)
     utxos = get_utxo_set(chain)
     (a_tx_id, a_out_idx), a_utxo = next(
         (k, v) for k, v in utxos.items() if v.recipient == alice.address
@@ -73,10 +93,10 @@ def build_demo_chain():
     inp_b.public_key = alice.public_key_hex()
     tx_b = make_inscription_tx([inp_b], outs_b, inscription_data)
 
-    b3 = mine_block(b2, [tx_b], miner.address, fees=1)
+    b3 = mine_block(chain[-1], [tx_b], miner.address, fees=1, chain=chain)
     add_block(chain, b3)
 
-    # Block 4 — bob sends 3 to miner
+    # Bob sends 3 to miner
     utxos = get_utxo_set(chain)
     (b_tx_id, b_out_idx), b_utxo = next(
         (k, v) for k, v in utxos.items() if v.recipient == bob.address
@@ -91,7 +111,7 @@ def build_demo_chain():
     inp_c.public_key = bob.public_key_hex()
     tx_c = Transaction(inputs=[inp_c], outputs=outs_c)
 
-    b4 = mine_block(b3, [tx_c], miner.address, fees=1)
+    b4 = mine_block(chain[-1], [tx_c], miner.address, fees=1, chain=chain)
     add_block(chain, b4)
 
     indexer = Indexer()

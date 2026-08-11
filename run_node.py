@@ -98,7 +98,8 @@ def do_mine(
     txs = all_txs[:MAX_TXS_PER_BLOCK]
     total_fees = sum(node.mempool.get_fee(tx.tx_id) for tx in txs)
     tip = node.tip()
-    block = mine_block(tip, txs, wallet.address, fees=total_fees)
+    chain = node.get_chain()
+    block = mine_block(tip, txs, wallet.address, fees=total_fees, chain=chain)
     ok, err = node.append_block(block)
     if not ok:
         print(f"Block rejected: {err}")

@@ -5,9 +5,9 @@ Keeps acceptance rules identical so the mempool never holds a transaction
 that the chain would reject (and vice versa for non-context-specific rules).
 """
 
-from typing import Optional, Set, Tuple
+from typing import Optional, Set, Tuple, Union
 
-from .block import Transaction, COINBASE_TX_ID
+from .block import Transaction, COINBASE_TX_ID, COINBASE_MATURITY, UTXO, Output
 from .inscription import MAX_INSCRIPTION_SIZE
 from .wallet import verify_transaction_signature, public_key_hex_to_address
 
@@ -34,18 +34,28 @@ def validate_inscription_data(data: str) -> Optional[str]:
     return None
 
 
+def _utxo_fields(utxo: Union[UTXO, Output]) -> Tuple[str, int, int, bool]:
+    """Normalize UTXO or bare Output to (recipient, amount, height, is_coinbase)."""
+    if isinstance(utxo, UTXO):
+        return utxo.recipient, utxo.amount, utxo.height, utxo.is_coinbase
+    return utxo.recipient, utxo.amount, 0, False
+
+
 def validate_regular_transaction(
     tx: Transaction,
     utxo_set: dict,
     claimed: Optional[Set[tuple]] = None,
+    spend_height: Optional[int] = None,
 ) -> Tuple[Optional[str], int]:
     """
     Validate a non-coinbase transaction against a UTXO set.
 
     Args:
         tx: Transaction to validate (must not be coinbase).
-        utxo_set: Confirmed (or pre-block) UTXO map (tx_id, out_idx) -> Output.
+        utxo_set: Map (tx_id, out_idx) -> UTXO or Output.
         claimed: Optional set of UTXOs already spent in this block or mempool.
+        spend_height: Block height where this tx would confirm (for maturity).
+            If None, coinbase maturity is not checked (caller responsibility).
 
     Returns:
         (None, fee) on success, or (error_string, 0) on failure.
@@ -71,11 +81,13 @@ def validate_regular_transaction(
     for inp in tx.inputs:
         key = (inp.tx_id, inp.output_index)
 
-        if key not in utxo_set:
-            return f"input {key} not in UTXO set", 0
-
+        # Check claimed first so same-block double-spends report clearly
+        # (the first spend already removed the UTXO from the working set).
         if key in claimed:
             return f"double-spend of {key}", 0
+
+        if key not in utxo_set:
+            return f"input {key} not in UTXO set", 0
 
         if not inp.signature or not inp.public_key:
             return f"input {key} is missing signature or public key", 0
@@ -84,11 +96,20 @@ def validate_regular_transaction(
         if derived is None:
             return f"input {key} has invalid public key", 0
 
-        utxo = utxo_set[key]
-        if utxo.amount <= 0:
+        recipient, amount, height, is_cb = _utxo_fields(utxo_set[key])
+        if amount <= 0:
             return f"input {key} references non-positive UTXO amount", 0
 
-        if derived != utxo.recipient:
+        if is_cb and spend_height is not None:
+            mature_at = height + COINBASE_MATURITY
+            if spend_height < mature_at:
+                return (
+                    f"input {key} coinbase immature "
+                    f"(spend height {spend_height}, mature at {mature_at})",
+                    0,
+                )
+
+        if derived != recipient:
             return f"input {key} public key does not match UTXO recipient", 0
 
         if not verify_transaction_signature(
@@ -96,7 +117,7 @@ def validate_regular_transaction(
         ):
             return f"input {key} has invalid signature", 0
 
-        input_total += utxo.amount
+        input_total += amount
 
     output_total = sum(o.amount for o in tx.outputs)
     if input_total < output_total:

@@ -49,9 +49,13 @@ SHA256("{index}:{timestamp}:{previous_hash}:{nonce}:{merkle_root}")
 
 ## Mining Difficulty
 
-A block is valid when its hash starts with `DIFFICULTY` leading hex zeros
-(currently **4**). Difficulty is a fixed global constant. Dynamic adjustment
-based on target block time is planned later.
+A block is valid when its hash starts with N leading hex zeros. N starts at
+`INITIAL_DIFFICULTY` (4) and retargets every `DIFFICULTY_ADJUST_INTERVAL` (20)
+blocks based on window duration vs `TARGET_BLOCK_TIME` (10s):
+
+- Window faster than ½ target → difficulty +1  
+- Window slower than 2× target → difficulty −1  
+- Clamped to `[MIN_DIFFICULTY, MAX_DIFFICULTY]` (1–6)
 
 Genesis is not required to meet the difficulty target.
 
@@ -62,8 +66,9 @@ Every block’s first transaction is a coinbase:
 - Sentinel input `tx_id = 0…0`, `output_index = block height` (unique per height)
 - Pays `BLOCK_REWARD + total_fees` to the miner address
 - Unsigned
-
-(SPEC Phase 1 said “no inputs”; the sentinel input is the production rule.)
+- **Maturity:** outputs cannot be spent until `creation_height + COINBASE_MATURITY`
+  (default 5). Non-coinbase outputs are spendable immediately, including by a
+  later transaction in the **same block** (same-block chaining).
 
 ## Inscriptions
 
@@ -115,6 +120,10 @@ Under `--data-dir` (default `./gigachain-data`):
 |----------|---------|---------|
 | `MAX_TXS_PER_BLOCK` | 100 | Non-coinbase txs per block |
 | `MAX_MEMPOOL_SIZE` | 1000 | Pending txs per node |
+| `MAX_BLOCK_BYTES` | 100 KB | JSON-serialized block cap |
+| `COINBASE_MATURITY` | 5 | Blocks before coinbase spend |
+| `DIFFICULTY_ADJUST_INTERVAL` | 20 | Retarget period |
+| `TARGET_BLOCK_TIME` | 10 s | Retarget target |
 | `MAX_INSCRIPTION_SIZE` | 520 B | Per-tx inscription |
 | `MAX_MESSAGE_SIZE` | 4 MiB | Peer payload |
 | `MAX_FUTURE_SKEW` | 2 h | Block timestamp ceiling |
@@ -156,11 +165,9 @@ User creates signed transaction
 
 ## Intentionally Deferred
 
-- Dynamic difficulty adjustment
-- Coinbase maturity
-- Same-block transaction chaining
 - Persistent peer discovery (DHT / DNS seeds)
 - Encrypted / hardware wallets
 - CPU-hard final hash function
 - Privacy (ring signatures, stealth addresses)
 - Production crypto library (`cryptography` / libsecp256k1)
+- Cumulative-work chain selection (still longest-chain while difficulty varies)

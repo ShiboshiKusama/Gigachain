@@ -39,11 +39,18 @@ class Mempool:
     # Add
     # ------------------------------------------------------------------
 
-    def add(self, tx: Transaction, utxo_set: dict) -> Tuple[bool, Optional[str]]:
+    def add(
+        self,
+        tx: Transaction,
+        utxo_set: dict,
+        spend_height: Optional[int] = None,
+    ) -> Tuple[bool, Optional[str]]:
         """
         Validate and add a transaction.
 
         utxo_set is the current confirmed UTXO set (from get_utxo_set(chain)).
+        spend_height is the height where the tx would confirm (tip+1); used for
+        coinbase maturity. If omitted, maturity is not checked here.
         Returns (True, None) on success or (False, reason) on rejection.
         """
         with self._lock:
@@ -56,7 +63,9 @@ class Mempool:
             if len(self._txs) >= self._max_size:
                 return False, f"mempool is full ({self._max_size} transactions)"
 
-            error, fee = validate_regular_transaction(tx, utxo_set, self._claimed)
+            error, fee = validate_regular_transaction(
+                tx, utxo_set, self._claimed, spend_height=spend_height,
+            )
             if error:
                 return False, error
 
@@ -82,7 +91,7 @@ class Mempool:
                     for inp in tx.inputs:
                         self._claimed.discard((inp.tx_id, inp.output_index))
 
-    def revalidate(self, utxo_set: dict) -> None:
+    def revalidate(self, utxo_set: dict, spend_height: Optional[int] = None) -> None:
         """
         Drop any mempool transactions that fail validation against the new UTXO set.
         Called after a chain replacement so stale transactions don't linger.
@@ -90,15 +99,15 @@ class Mempool:
         with self._lock:
             stale = []
             for tx_id, tx in self._txs.items():
-                # Re-check without this tx's own claims: temporarily ignore
-                # self-claim by validating against utxo_set only for existence.
                 other_claimed = {
                     (i.tx_id, i.output_index)
                     for other_id, other_tx in self._txs.items()
                     if other_id != tx_id
                     for i in other_tx.inputs
                 }
-                error, fee = validate_regular_transaction(tx, utxo_set, other_claimed)
+                error, fee = validate_regular_transaction(
+                    tx, utxo_set, other_claimed, spend_height=spend_height,
+                )
                 if error:
                     stale.append(tx_id)
                 else:

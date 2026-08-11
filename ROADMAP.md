@@ -58,10 +58,10 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 
 ### Milestone 4 — Consensus polish
 
-- [ ] Difficulty adjustment (target block time)
-- [ ] Coinbase maturity (N-block wait before spend)
-- [ ] Optional same-block UTXO chaining
-- [ ] Explicit max block serialized size
+- [x] Difficulty adjustment (target block time, ±1 leading zeros)
+- [x] Coinbase maturity (`COINBASE_MATURITY = 5`)
+- [x] Same-block UTXO chaining
+- [x] Explicit max block serialized size (`MAX_BLOCK_BYTES`)
 
 ### Milestone 5 — Product polish
 

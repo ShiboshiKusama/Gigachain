@@ -165,50 +165,56 @@ def test_utxo_set_after_genesis():
 
 
 def test_spend_utxo():
+    from helpers import mature
     alice = Wallet.generate()
     chain = [new_genesis(alice.address)]
+    mature(chain)
     genesis_coinbase = chain[0].transactions[0]
 
     spend_tx = signed_spend(alice, genesis_coinbase.tx_id, 0, "bob", BLOCK_REWARD)
-    block2 = mine_block(chain[-1], [spend_tx], alice.address)
+    block2 = mine_block(chain[-1], [spend_tx], alice.address, chain=chain)
     add_block(chain, block2)
 
     utxos = get_utxo_set(chain)
-    # genesis coinbase spent; block2 coinbase + bob output unspent
-    assert len(utxos) == 2
+    # genesis coinbase spent; later coinbases + bob output unspent
     recipients = {o.recipient for o in utxos.values()}
-    assert alice.address in recipients
     assert "bob" in recipients
 
 
 def test_double_spend_rejected():
+    from helpers import mature
     alice = Wallet.generate()
     chain = [new_genesis(alice.address)]
+    mature(chain)
     genesis_coinbase = chain[0].transactions[0]
 
     spend1 = signed_spend(alice, genesis_coinbase.tx_id, 0, "bob", BLOCK_REWARD)
     spend2 = signed_spend(alice, genesis_coinbase.tx_id, 0, "carol", BLOCK_REWARD)
-    block = mine_block(chain[-1], [spend1, spend2], alice.address)
+    block = mine_block(chain[-1], [spend1, spend2], alice.address, chain=chain)
     with pytest.raises(ValueError, match="double-spend"):
         add_block(chain, block)
 
 
 def test_spend_nonexistent_utxo_rejected():
+    from helpers import mature
     alice = Wallet.generate()
     chain = [new_genesis(alice.address)]
+    mature(chain)
     bad_tx = signed_spend(alice, "a" * 64, 0, "bob", 10)
-    block = mine_block(chain[-1], [bad_tx], alice.address)
+    block = mine_block(chain[-1], [bad_tx], alice.address, chain=chain)
     with pytest.raises(ValueError, match="not in UTXO set"):
         add_block(chain, block)
 
 
 def test_outputs_exceed_inputs_rejected():
+    from helpers import mature
     alice = Wallet.generate()
     chain = [new_genesis(alice.address)]
+    mature(chain)
     genesis_coinbase = chain[0].transactions[0]
 
     overspend = signed_spend(alice, genesis_coinbase.tx_id, 0, "bob", BLOCK_REWARD + 1)
-    block = mine_block(chain[-1], [overspend], alice.address)
+    block = mine_block(chain[-1], [overspend], alice.address, chain=chain)
     with pytest.raises(ValueError, match="outputs exceed inputs"):
         add_block(chain, block)
 

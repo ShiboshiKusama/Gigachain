@@ -145,10 +145,12 @@ def test_utxo_grows_with_each_mined_block():
 
 
 def test_spend_mined_coinbase():
+    from helpers import mature
     alice = Wallet.generate()
     chain = [new_genesis(alice.address)]
-    block1 = mine_block(chain[-1], [], alice.address)
+    block1 = mine_block(chain[-1], [], alice.address, chain=chain)
     add_block(chain, block1)
+    mature(chain)
 
     # Spend alice's block1 coinbase (signed by alice)
     alice_coinbase = block1.transactions[0]
@@ -158,12 +160,10 @@ def test_spend_mined_coinbase():
     inp.public_key = alice.public_key_hex()
     spend_tx = Transaction(inputs=[inp], outputs=[out])
 
-    block2 = mine_block(chain[-1], [spend_tx], "miner")
+    block2 = mine_block(chain[-1], [spend_tx], "miner", chain=chain)
     add_block(chain, block2)
 
     utxos = get_utxo_set(chain)
     recipients = {o.recipient for o in utxos.values()}
-    # genesis coinbase + block1 coinbase both spent by now? No:
-    # genesis coinbase (alice.address) unspent, block1 coinbase spent, block2 coinbase + bob unspent
     assert "bob" in recipients
     assert "miner" in recipients
