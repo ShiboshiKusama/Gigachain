@@ -80,19 +80,27 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 
 ---
 
+### Milestone 7 — Dual-key stealth + threat model
+
+- [x] Dual-key view/spend stealth (`StealthKeys`, `create_stealth_payment_v2`)
+- [x] Subaddresses (`derive_subaddress`) + shareable `ga2` encoding
+- [x] Chain scanner (`scan_chain`)
+- [x] Draft threat model (`THREAT_MODEL.md`)
+
+---
+
 ## Research / post-v1
 
 ### Privacy (continued)
 
-- [ ] Dual-key (view/spend) stealth + subaddresses
-- [ ] Optional silent-payments-style scanning without `tx.data` marker
+- [ ] Silent-payments-style scanning without `st1`/`st2` markers
 - [ ] (Not recommended for Gigachain v0) rings / confidential amounts
 
 ### Mainnet blockers (explicit non-goals for v0)
 
 - [ ] Final CPU-hard hash function evaluation
 - [ ] Switch off pure-Python `ecdsa` for production crypto
-- [ ] Formal threat model and external review
+- [ ] External review (threat model draft exists)
 - [ ] DHT / seed-node peer discovery
 
 ---

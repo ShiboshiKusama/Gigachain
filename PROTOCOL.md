@@ -119,8 +119,16 @@ Genesis contributes 0 work.
 
 ## Privacy (experimental, non-consensus)
 
-Optional stealth one-time addresses: `gigachain.privacy_stealth`  
-Research notes: [RESEARCH_PRIVACY.md](RESEARCH_PRIVACY.md)
+Optional stealth one-time addresses: `gigachain.privacy_stealth`
+
+| Version | Keys | `tx.data` prefix |
+|---------|------|------------------|
+| v1 | Single wallet key | `st1` + R |
+| v2 | View + spend (`StealthKeys`) | `st2` + index + R |
+
+Subaddresses share one view key with distinct spend points.  
+Scanner: `scan_chain(chain, keys=...)`.  
+Research: [RESEARCH_PRIVACY.md](RESEARCH_PRIVACY.md) · Threats: [THREAT_MODEL.md](THREAT_MODEL.md)
 
 ## Explicit non-goals (v0.1)
 

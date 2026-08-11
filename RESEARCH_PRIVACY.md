@@ -54,10 +54,21 @@ ring size is optional and labeled experimental sidechain-style.
 
 ## Prototype results (stealth)
 
+### v1 single-key
 - Round-trip create → scan → spend works against the current chain rules.
+- One key compromise loses both privacy and funds.
+
+### v2 dual-key + subaddresses (Milestone 7)
+- View key `a` scans; spend key `b` required to derive one-time private keys.
+- Subaddresses `B_i = H_s(a||i)·G + B` share one view key, unlinkable spend points.
+- Metadata: `st2` + subaddress index + ephemeral `R` in `tx.data`.
+- `scan_chain()` walks blocks and returns hits with amounts / heights.
+- Shareable encoding: `StealthAddress.encode()` (`ga2` blob) for copy/paste.
+
+### Shared properties
 - No consensus changes: output is a normal address; only the *derivation* is private.
-- Metadata leak: `tx.data` prefix `st1` marks stealth payments (optional obfuscation later).
-- Performance: one ECDH + hash per scan candidate; full-chain scan is O(outputs).
+- Metadata leak: `st1`/`st2` prefixes mark stealth payments.
+- Performance: one ECDH + hash per output × subaddress window; full-chain scan is O(outputs × index window).
 
 ## Trade-off matrix (summary)
 
@@ -71,10 +82,11 @@ ring size is optional and labeled experimental sidechain-style.
 
 ## Recommendation for Gigachain
 
-1. **Ship stealth as optional tooling** (done as library prototype).  
+1. **Ship stealth as optional tooling** (v1 + v2 library done).  
 2. **Do not** make privacy consensus-mandatory in v0.  
-3. Keep inscriptions and transparent fees as first-class; privacy remains opt-in.  
-4. Next research spike (if any): dual-key stealth + subaddress book, not rings.
+3. Prefer **v2 dual-key** for any real wallet UX (view-only watch wallets).  
+4. Keep inscriptions and transparent fees first-class; privacy remains opt-in.  
+5. Next spikes: silent-payments-style R without markers; never rings for core chain.
 
 ## References (conceptual)
 

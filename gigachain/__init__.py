@@ -45,12 +45,21 @@ from .difficulty import (
     is_better_chain,
 )
 from .privacy_stealth import (
-    create_stealth_payment,
-    scan_stealth_payment,
-    encode_ephemeral_in_data,
-    decode_ephemeral_from_data,
+    StealthKeys,
+    StealthAddress,
     StealthPayment,
     StealthScanHit,
+    create_stealth_payment,
+    create_stealth_payment_v2,
+    scan_stealth_payment,
+    scan_stealth_payment_v2,
+    main_stealth_address,
+    derive_subaddress,
+    encode_ephemeral_in_data,
+    encode_stealth_meta_v2,
+    decode_ephemeral_from_data,
+    decode_stealth_meta,
+    scan_chain,
 )
 from .miner import mine_block
 from .wallet import (
