@@ -102,8 +102,8 @@ Minimal TCP protocol, one request/response per connection:
 3. Longer but diverged → full `GET_CHAIN` replace if valid  
 4. Different genesis → reject (separate network)
 
-Chain selection: **strictly longer valid chain** wins (equal work per block while
-difficulty is fixed).
+Chain selection: **most cumulative work** wins (`16**difficulty` per non-genesis
+block), then length, then tip hash.
 
 ## Persistence
 
@@ -170,4 +170,4 @@ User creates signed transaction
 - CPU-hard final hash function
 - Privacy (ring signatures, stealth addresses)
 - Production crypto library (`cryptography` / libsecp256k1)
-- Cumulative-work chain selection (still longest-chain while difficulty varies)
+- Mandatory privacy in consensus (stealth is optional library only)

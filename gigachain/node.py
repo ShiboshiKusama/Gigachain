@@ -22,9 +22,9 @@ Message types
 
 Sync strategy
 -------------
-1. GET_HEADERS — cheap length / tip comparison
+1. GET_HEADERS — tip / extension check
 2. If peer tip extends ours — GET_BLOCKS from local height (incremental)
-3. If peer is longer but diverged — full GET_CHAIN + replace if valid & longer
+3. Otherwise full GET_CHAIN + replace if more cumulative work
 4. Genesis mismatch — reject
 
 Peer management
@@ -50,6 +50,7 @@ from .block import (
     RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, PEER_PING_INTERVAL, CONNECT_TIMEOUT,
 )
 from .chain import add_block, validate_chain, get_utxo_set
+from .difficulty import is_better_chain, chain_work
 from .mempool import Mempool
 from .rate_limit import RateLimiter
 from .serialization import block_to_dict, block_from_dict, tx_to_dict, tx_from_dict
@@ -403,7 +404,7 @@ class Node:
     def sync_from(self, host: str, port: int) -> bool:
         """
         Sync from a peer using headers first, then incremental blocks when
-        possible; fall back to full chain for reorgs / divergence.
+        possible; fall back to full chain for reorgs / more-work peers.
 
         Returns True if the local chain was extended or replaced.
         """
@@ -424,22 +425,22 @@ class Node:
         peer_len = len(headers)
         local_len = len(local)
 
-        if peer_len <= local_len:
-            # Peer not longer; nothing to adopt
-            return False
-
         # Check whether our tip is on the peer's chain (peer extends us)
         our_tip_on_peer = (
             local_len <= peer_len
             and headers[local_len - 1].get("hash") == local[-1].hash
         )
 
-        if our_tip_on_peer:
+        if our_tip_on_peer and peer_len > local_len:
             return self._sync_incremental(host, port, from_index=local_len)
 
-        # Diverged or we're on a shorter fork — full replace if peer longer
+        if peer_len == local_len and headers[-1].get("hash") == local[-1].hash:
+            return False  # same tip
+
+        # Diverged, or peer shorter/equal length but may have more work —
+        # pull full chain and compare cumulative work.
         logger.info(
-            "chain divergence with %s:%s (local=%s peer=%s) — full sync",
+            "chain compare with %s:%s (local_len=%s peer_len=%s) — full sync",
             host, port, local_len, peer_len,
         )
         return self._sync_full_chain(host, port)
@@ -474,7 +475,7 @@ class Node:
         return applied > 0
 
     def _sync_full_chain(self, host: str, port: int) -> bool:
-        """Legacy full-chain pull; replace local if peer is valid and longer."""
+        """Full-chain pull; replace local if peer is valid and has more work."""
         resp = _request(host, port, {"type": "GET_CHAIN"})
         if not resp or resp.get("type") != "CHAIN":
             return False
@@ -492,7 +493,7 @@ class Node:
 
         replaced = False
         with self._lock:
-            if len(peer_chain) > len(self.chain):
+            if is_better_chain(peer_chain, self.chain):
                 self.chain = peer_chain
                 replaced = True
 
@@ -503,8 +504,8 @@ class Node:
             self.mempool.revalidate(new_utxo_set, spend_height=spend_height)
             self._mark_peer_ok(host, port)
             logger.info(
-                "replaced chain with peer %s:%s (length %s)",
-                host, port, len(peer_chain),
+                "replaced chain with peer %s:%s (len=%s work=%s)",
+                host, port, len(peer_chain), chain_work(peer_chain),
             )
 
         return replaced

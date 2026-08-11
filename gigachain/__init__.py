@@ -37,7 +37,21 @@ from .chain import (
     get_utxo_set,
     block_size_bytes,
 )
-from .difficulty import expected_difficulty
+from .difficulty import (
+    expected_difficulty,
+    block_work,
+    chain_work,
+    compare_chains,
+    is_better_chain,
+)
+from .privacy_stealth import (
+    create_stealth_payment,
+    scan_stealth_payment,
+    encode_ephemeral_in_data,
+    decode_ephemeral_from_data,
+    StealthPayment,
+    StealthScanHit,
+)
 from .miner import mine_block
 from .wallet import (
     Wallet,

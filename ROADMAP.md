@@ -72,19 +72,28 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 
 ---
 
+### Milestone 6 — Work selection + privacy research
+
+- [x] Cumulative-work chain selection (`chain_work` / `is_better_chain`)
+- [x] Stealth-address library prototype (`privacy_stealth.py`)
+- [x] Research note + trade-off writeup (`RESEARCH_PRIVACY.md`)
+
+---
+
 ## Research / post-v1
 
-### Privacy (original Phase 6)
+### Privacy (continued)
 
-- [ ] Research note: ring signatures, stealth addresses, confidential txs
-- [ ] Prototype one technique on a test branch
-- [ ] Trade-off writeup (perf, complexity, indexer impact)
+- [ ] Dual-key (view/spend) stealth + subaddresses
+- [ ] Optional silent-payments-style scanning without `tx.data` marker
+- [ ] (Not recommended for Gigachain v0) rings / confidential amounts
 
 ### Mainnet blockers (explicit non-goals for v0)
 
 - [ ] Final CPU-hard hash function evaluation
 - [ ] Switch off pure-Python `ecdsa` for production crypto
 - [ ] Formal threat model and external review
+- [ ] DHT / seed-node peer discovery
 
 ---
 

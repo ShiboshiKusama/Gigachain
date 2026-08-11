@@ -1,5 +1,5 @@
 """
-Difficulty adjustment.
+Difficulty adjustment and cumulative chain work.
 
 Difficulty is the number of leading hex zero characters required in a block hash.
 It starts at INITIAL_DIFFICULTY and retargets every DIFFICULTY_ADJUST_INTERVAL
@@ -7,9 +7,11 @@ blocks based on how long the previous window took versus TARGET_BLOCK_TIME.
 
 Adjustment is discrete (±1 leading zero) and clamped to
 [MIN_DIFFICULTY, MAX_DIFFICULTY] so the prototype stays mineable on a laptop.
+
+Chain selection uses cumulative work (sum of per-block work), not length alone.
 """
 
-from typing import List
+from typing import List, Sequence
 
 from .block import (
     Block,
@@ -54,3 +56,61 @@ def expected_difficulty(chain: List[Block], height: int) -> int:
             diff = max(MIN_DIFFICULTY, diff - 1)
 
     return diff
+
+
+def block_work(difficulty: int) -> int:
+    """
+    Relative work for one block at the given leading-zero difficulty.
+
+    Each extra hex zero multiplies the search space by 16, so work is 16**d.
+    Genesis (not mined) should not call this; use 0 for height 0.
+    """
+    if difficulty < 0:
+        return 0
+    return 16 ** difficulty
+
+
+def chain_work(chain: Sequence[Block]) -> int:
+    """
+    Total PoW on ``chain``: sum of work for each non-genesis block at the
+    difficulty required for its height.
+    """
+    if not chain:
+        return 0
+    total = 0
+    # chain[:i] is the prefix before block i
+    blocks = list(chain)
+    for i in range(1, len(blocks)):
+        d = expected_difficulty(blocks[:i], i)
+        total += block_work(d)
+    return total
+
+
+def compare_chains(a: Sequence[Block], b: Sequence[Block]) -> int:
+    """
+    Compare two fully-valid chains for selection.
+
+    Returns:
+        >0 if ``a`` is preferred, <0 if ``b`` is preferred, 0 if tied.
+
+    Order of criteria:
+        1. Higher cumulative work
+        2. Longer length (tie-break)
+        3. Lexicographically smaller tip hash (deterministic tie-break)
+    """
+    wa, wb = chain_work(a), chain_work(b)
+    if wa != wb:
+        return 1 if wa > wb else -1
+    if len(a) != len(b):
+        return 1 if len(a) > len(b) else -1
+    if not a:
+        return 0
+    ha, hb = a[-1].hash, b[-1].hash
+    if ha == hb:
+        return 0
+    return 1 if ha < hb else -1
+
+
+def is_better_chain(candidate: Sequence[Block], current: Sequence[Block]) -> bool:
+    """True if ``candidate`` should replace ``current``."""
+    return compare_chains(candidate, current) > 0
