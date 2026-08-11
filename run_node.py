@@ -11,12 +11,15 @@ Commands (typed at the prompt):
     balance              Show wallet address and UTXO balance
     chain                Print chain length and tip hash
     peers                List configured peers
+    peer HOST:PORT       Add a peer at runtime
+    ping                 Ping all peers
     sync                 Sync chain from all peers
     save                 Force-save chain and wallet to disk
     quit                 Stop the node (auto-saves)
 """
 
 import argparse
+import logging
 import sys
 from typing import Optional
 
@@ -46,6 +49,17 @@ def parse_args():
         "--host",
         default="127.0.0.1",
         help="Bind address (default: 127.0.0.1)",
+    )
+    p.add_argument(
+        "--log-level",
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        help="Logging level (default: INFO)",
+    )
+    p.add_argument(
+        "--no-peer-loop",
+        action="store_true",
+        help="Disable background peer ping/sync loop",
     )
     return p.parse_args()
 
@@ -78,11 +92,8 @@ def persist(node: Node, wallet: Wallet, data_dir: str) -> None:
 def do_mine(
     node: Node,
     wallet: Wallet,
-    peers: list[tuple[str, int]],
     data_dir: str,
 ) -> None:
-    # Snapshot tip + mempool without holding the chain lock during PoW.
-    # Cap txs per block; recompute fees for the selected set only.
     all_txs = node.mempool.get_transactions()
     txs = all_txs[:MAX_TXS_PER_BLOCK]
     total_fees = sum(node.mempool.get_fee(tx.tx_id) for tx in txs)
@@ -92,7 +103,7 @@ def do_mine(
     if not ok:
         print(f"Block rejected: {err}")
         return
-    node.broadcast_block(block, peers)
+    node.broadcast_block(block)  # registered peers
     persist(node, wallet, data_dir)
     print(
         f"Mined block {block.index} hash={block.hash[:12]}... "
@@ -107,7 +118,6 @@ def do_tx(
     addr: str,
     amount: int,
     fee: int = 0,
-    peers: Optional[list] = None,
 ) -> None:
     if amount <= 0:
         print("Amount must be positive")
@@ -147,26 +157,20 @@ def do_tx(
     if ok:
         actual_fee = collected - sum(o.amount for o in outputs)
         print(f"Transaction {tx.tx_id[:12]}... added to mempool (fee={actual_fee})")
-        if peers:
-            node.broadcast_transaction(tx, peers)
+        node.broadcast_transaction(tx)
     else:
         print(f"Transaction rejected: {err}")
 
 
-def repl(
-    node: Node,
-    wallet: Wallet,
-    peers: list[tuple[str, int]],
-    data_dir: str,
-) -> None:
+def repl(node: Node, wallet: Wallet, data_dir: str) -> None:
     print(f"Node running on {node.host}:{node.port}")
     print(f"Data dir: {data_dir}")
     print(f"Wallet address: {wallet.address}")
     print(f"Chain length: {node.chain_length()}")
-    print(f"Peers: {peers or '(none)'}")
+    print(f"Peers: {node.list_peers() or '(none)'}")
     print(
         "Commands: mine | tx ADDR AMOUNT [FEE] | balance | chain | "
-        "peers | sync | save | quit"
+        "peers | peer HOST:PORT | ping | sync | save | quit"
     )
 
     while True:
@@ -185,7 +189,7 @@ def repl(
             break
 
         elif cmd == "mine":
-            do_mine(node, wallet, peers, data_dir)
+            do_mine(node, wallet, data_dir)
 
         elif cmd == "tx" and len(parts) in (3, 4):
             try:
@@ -194,7 +198,7 @@ def repl(
             except ValueError:
                 print("Usage: tx ADDR AMOUNT [FEE]")
                 continue
-            do_tx(node, wallet, parts[1], amount, fee=fee, peers=peers)
+            do_tx(node, wallet, parts[1], amount, fee=fee)
 
         elif cmd == "balance":
             chain = node.get_chain()
@@ -209,14 +213,33 @@ def repl(
             )
 
         elif cmd == "peers":
-            print(peers or "(none)")
+            print(node.list_peers() or "(none)")
+
+        elif cmd == "peer" and len(parts) == 2:
+            try:
+                host, port_s = parts[1].rsplit(":", 1)
+                node.add_peer(host, int(port_s))
+                print(f"Added peer {host}:{port_s}")
+            except ValueError:
+                print("Usage: peer HOST:PORT")
+
+        elif cmd == "ping":
+            peers = node.list_peers()
+            if not peers:
+                print("(no peers)")
+            for host, port in peers:
+                ok = node.ping(host, port)
+                print(f"  {host}:{port} → {'pong' if ok else 'unreachable'}")
 
         elif cmd == "sync":
+            peers = node.list_peers()
+            if not peers:
+                print("(no peers)")
             for host, port in peers:
                 replaced = node.sync_from(host, port)
                 print(
                     f"  {host}:{port} → "
-                    f"{'replaced chain' if replaced else 'no change'}"
+                    f"{'updated chain' if replaced else 'no change'}"
                 )
             if peers:
                 persist(node, wallet, data_dir)
@@ -227,17 +250,21 @@ def repl(
 
         else:
             print(
-                "Unknown command. Try: mine | tx ADDR AMOUNT [FEE] | "
-                "balance | chain | peers | sync | save | quit"
+                "Unknown command. Try: mine | tx ADDR AMOUNT [FEE] | balance | "
+                "chain | peers | peer HOST:PORT | ping | sync | save | quit"
             )
 
 
 def main():
     args = parse_args()
+    logging.basicConfig(
+        level=getattr(logging, args.log_level),
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        datefmt="%H:%M:%S",
+    )
     peers = parse_peers(args.peers)
     data_dir = args.data_dir
 
-    # Wallet: load existing or create + save
     wallet, created = load_or_create_wallet(data_dir)
     if created:
         print(f"Created new wallet → {wallet.address}")
@@ -245,7 +272,6 @@ def main():
     else:
         print(f"Loaded wallet → {wallet.address}")
 
-    # Chain: load if present, else fresh genesis paid to this wallet
     try:
         chain = load_chain(data_dir)
     except ValueError as e:
@@ -259,7 +285,13 @@ def main():
     else:
         print(f"Loaded chain length {len(chain)} from {data_dir}")
 
-    node = Node(host=args.host, port=args.port, chain=chain)
+    node = Node(
+        host=args.host,
+        port=args.port,
+        chain=chain,
+        peers=peers,
+        enable_peer_loop=not args.no_peer_loop,
+    )
     node.start()
 
     # Sync from first available peer on startup
@@ -270,7 +302,7 @@ def main():
             break
 
     try:
-        repl(node, wallet, peers, data_dir)
+        repl(node, wallet, data_dir)
     finally:
         persist(node, wallet, data_dir)
         node.stop()

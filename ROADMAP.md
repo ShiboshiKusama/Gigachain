@@ -50,10 +50,11 @@ Living plan for Gigachain. Checkmarks reflect **code status**, not original phas
 
 ### Milestone 3 — Network quality
 
-- [ ] Peer reconnect / keepalive
-- [ ] Structured logging (replace silent `except: pass`)
-- [ ] Headers / inventory sync (avoid full-chain pull always)
-- [ ] Basic rate limiting on inbound messages
+- [x] Peer book + background ping / light sync loop
+- [x] Structured logging (`logging` module; no silent swallow)
+- [x] Headers + incremental `GET_BLOCKS` sync (full chain on reorg)
+- [x] Inbound rate limiting per IP
+- [x] `PING` / `PONG` keepalive
 
 ### Milestone 4 — Consensus polish
 

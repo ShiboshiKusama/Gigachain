@@ -28,6 +28,12 @@ MAX_MESSAGE_SIZE = 4 * 1024 * 1024  # 4 MiB
 MAX_TXS_PER_BLOCK = 100          # non-coinbase txs a miner may include
 MAX_MEMPOOL_SIZE = 1000          # pending txs retained per node
 
+# Networking (Milestone 3)
+RATE_LIMIT_MAX = 60              # max inbound messages per IP per window
+RATE_LIMIT_WINDOW = 10.0         # seconds
+PEER_PING_INTERVAL = 15.0        # seconds between keepalive / sync probes
+CONNECT_TIMEOUT = 5.0            # seconds for outbound TCP
+
 
 # ---------------------------------------------------------------------------
 # Data structures
