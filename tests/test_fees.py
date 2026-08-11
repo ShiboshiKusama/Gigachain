@@ -27,12 +27,9 @@ from gigachain.mempool import Mempool
 # ---------------------------------------------------------------------------
 
 def funded_wallet_and_chain():
-    """Return (wallet, chain) with wallet owning the block-1 coinbase UTXO."""
-    wallet = Wallet.generate()
-    chain = [new_genesis("genesis_miner")]
-    block1 = mine_block(chain[-1], [], wallet.address)
-    add_block(chain, block1)
-    return wallet, chain
+    """Return (wallet, chain) with wallet owning a mature block-1 coinbase UTXO."""
+    from helpers import funded_wallet_and_chain as _fw
+    return _fw()
 
 
 def signed_tx(wallet, utxo_tx_id, utxo_out_idx, recipient, amount):
@@ -115,7 +112,7 @@ class TestCoinbaseReward:
         coinbase_tx_id = chain[1].transactions[0].tx_id
         fee = 7
         tx = signed_tx(wallet, coinbase_tx_id, 0, "recipient", BLOCK_REWARD - fee)
-        block = mine_block(chain[-1], [tx], "miner", fees=fee)
+        block = mine_block(chain[-1], [tx], "miner", fees=fee, chain=chain)
         add_block(chain, block)
         ok, err = validate_chain(chain)
         assert ok, err
@@ -134,14 +131,14 @@ class TestCoinbaseReward:
         inp.signature = sig
         inp.public_key = wallet.public_key_hex()
         split_tx = Transaction(inputs=[inp], outputs=[out1, out2])
-        block2 = mine_block(chain[-1], [split_tx], "miner", fees=0)
+        block2 = mine_block(chain[-1], [split_tx], "miner", fees=0, chain=chain)
         add_block(chain, block2)
 
         # Spend each output with a fee
         tx_a = signed_tx(wallet, split_tx.tx_id, 0, "recv", 28)  # fee = 2
         tx_b = signed_tx(wallet, split_tx.tx_id, 1, "recv", 17)  # fee = 3
         total_fees = 2 + 3
-        block3 = mine_block(chain[-1], [tx_a, tx_b], "miner", fees=total_fees)
+        block3 = mine_block(chain[-1], [tx_a, tx_b], "miner", fees=total_fees, chain=chain)
         add_block(chain, block3)
 
         ok, err = validate_chain(chain)
@@ -155,7 +152,7 @@ class TestCoinbaseReward:
         fee = 5
         tx = signed_tx(wallet, coinbase_tx_id, 0, "recipient", BLOCK_REWARD - fee)
         # Declare no fees → coinbase = BLOCK_REWARD, but chain expects BLOCK_REWARD + 5
-        block = mine_block(chain[-1], [tx], "miner", fees=0)
+        block = mine_block(chain[-1], [tx], "miner", fees=0, chain=chain)
         with pytest.raises(ValueError, match="coinbase pays"):
             add_block(chain, block)
 
@@ -165,7 +162,7 @@ class TestCoinbaseReward:
         coinbase_tx_id = chain[1].transactions[0].tx_id
         tx = signed_tx(wallet, coinbase_tx_id, 0, "recipient", BLOCK_REWARD)  # fee = 0
         # Claim fees=10 → coinbase = BLOCK_REWARD + 10, but chain expects BLOCK_REWARD + 0
-        block = mine_block(chain[-1], [tx], "miner", fees=10)
+        block = mine_block(chain[-1], [tx], "miner", fees=10, chain=chain)
         with pytest.raises(ValueError, match="coinbase pays"):
             add_block(chain, block)
 
@@ -191,7 +188,7 @@ class TestMiningPrioritization:
         inp.signature = sig
         inp.public_key = wallet.public_key_hex()
         split_tx = Transaction(inputs=[inp], outputs=outs)
-        block2 = mine_block(chain[-1], [split_tx], "miner", fees=0)
+        block2 = mine_block(chain[-1], [split_tx], "miner", fees=0, chain=chain)
         add_block(chain, block2)
 
         # Three txs with fees 1, 5, 10

@@ -17,8 +17,11 @@ from gigachain import (
 # ---------------------------------------------------------------------------
 
 def fresh_chain_with_wallet():
+    """Genesis-funded wallet with mature coinbase for spends."""
+    from helpers import mature
     wallet = Wallet.generate()
     chain = [new_genesis(wallet.address)]
+    mature(chain)
     return chain, wallet
 
 
@@ -39,7 +42,7 @@ def free_port() -> int:
 
 def start_node(chain=None) -> Node:
     port = free_port()
-    node = Node("127.0.0.1", port, chain=chain)
+    node = Node("127.0.0.1", port, chain=chain, enable_peer_loop=False)
     node.start()
     time.sleep(0.05)
     return node
@@ -203,9 +206,12 @@ def test_mined_txs_removed_from_node_mempool():
     assert node.mempool.size() == 1
 
     # Mine a block that includes the mempool tx
-    block = mine_block(node.tip(), node.mempool.get_transactions(), alice.address)
-    add_block(node.chain, block)
-    node._clean_mempool_after_block(block)
+    block = mine_block(
+        node.tip(), node.mempool.get_transactions(), alice.address,
+        chain=node.get_chain(),
+    )
+    ok, err = node.append_block(block)
+    assert ok, err
 
     assert node.mempool.size() == 0
 
@@ -294,9 +300,9 @@ def test_mempool_cleared_after_block_broadcast():
         assert node2.mempool.size() == 1
 
         # node1 mines the tx into a block and broadcasts
-        block = mine_block(node1.tip(), [tx], alice.address)
-        add_block(node1.chain, block)
-        node1._clean_mempool_after_block(block)
+        block = mine_block(node1.tip(), [tx], alice.address, chain=node1.get_chain())
+        ok, err = node1.append_block(block)
+        assert ok, err
         node1.broadcast_block(block, [(node2.host, node2.port)])
         time.sleep(0.15)
 

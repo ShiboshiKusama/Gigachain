@@ -33,18 +33,15 @@ def fresh_chain():
 
 
 def mine_and_append(chain, txs, miner_address="miner"):
-    block = mine_block(chain[-1], txs, miner_address)
+    block = mine_block(chain[-1], txs, miner_address, chain=chain)
     add_block(chain, block)
     return block
 
 
 def funded_wallet_and_chain():
-    """Return (wallet, chain) where wallet has one UTXO from block 1 coinbase."""
-    wallet = Wallet.generate()
-    chain = [new_genesis("genesis_miner")]
-    block1 = mine_block(chain[-1], [], wallet.address)
-    add_block(chain, block1)
-    return wallet, chain
+    """Return (wallet, chain) where wallet has a mature block-1 coinbase UTXO."""
+    from helpers import funded_wallet_and_chain as _fw
+    return _fw()
 
 
 def signed_inscription_tx(wallet, utxo_tx_id, utxo_out_idx, recipient, amount, data: bytes):
@@ -177,7 +174,7 @@ class TestInscriptionInBlock:
         wallet, chain = funded_wallet_and_chain()
         coinbase_tx_id = chain[1].transactions[0].tx_id
         tx = signed_inscription_tx(wallet, coinbase_tx_id, 0, "recipient", BLOCK_REWARD, b"on-chain data")
-        block = mine_block(chain[-1], [tx], "miner")
+        block = mine_block(chain[-1], [tx], "miner", chain=chain)
         add_block(chain, block)
         ok, err = validate_chain(chain)
         assert ok, err
@@ -187,7 +184,7 @@ class TestInscriptionInBlock:
         coinbase_tx_id = chain[1].transactions[0].tx_id
         payload = b"preserved"
         tx = signed_inscription_tx(wallet, coinbase_tx_id, 0, "recipient", BLOCK_REWARD, payload)
-        block = mine_block(chain[-1], [tx], "miner")
+        block = mine_block(chain[-1], [tx], "miner", chain=chain)
         add_block(chain, block)
         # Find the inscription tx in the block (it's after the coinbase)
         mined_tx = block.transactions[1]
@@ -205,7 +202,7 @@ class TestInscriptionInBlock:
         sig = sign_transaction(wallet, tx.inputs, tx.outputs, tx.data)
         tx.inputs[0].signature = sig
         tx.inputs[0].public_key = wallet.public_key_hex()
-        block = mine_block(chain[-1], [tx], "miner")
+        block = mine_block(chain[-1], [tx], "miner", chain=chain)
         with pytest.raises(ValueError, match="inscription data exceeds"):
             add_block(chain, block)
 
@@ -280,13 +277,13 @@ class TestIndexer:
         inp.signature = sig
         inp.public_key = wallet.public_key_hex()
         split_tx = Transaction(inputs=[inp], outputs=[out1, out2])
-        block2 = mine_block(chain[-1], [split_tx], "miner")
+        block2 = mine_block(chain[-1], [split_tx], "miner", chain=chain)
         add_block(chain, block2)
 
         # Now inscribe two separate transactions spending the two outputs
         tx_a = signed_inscription_tx(wallet, split_tx.tx_id, 0, "recv", 25, b"inscription A")
         tx_b = signed_inscription_tx(wallet, split_tx.tx_id, 1, "recv", 25, b"inscription B")
-        block3 = mine_block(chain[-1], [tx_a, tx_b], "miner")
+        block3 = mine_block(chain[-1], [tx_a, tx_b], "miner", chain=chain)
         add_block(chain, block3)
 
         indexer = Indexer()

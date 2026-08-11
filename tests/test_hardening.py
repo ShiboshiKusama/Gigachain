@@ -33,11 +33,8 @@ from gigachain.node import _recv_msg, _send_msg
 # ---------------------------------------------------------------------------
 
 def funded_wallet_and_chain():
-    wallet = Wallet.generate()
-    chain = [new_genesis("genesis_miner")]
-    block1 = mine_block(chain[-1], [], wallet.address)
-    add_block(chain, block1)
-    return wallet, chain
+    from helpers import funded_wallet_and_chain as _fw
+    return _fw()
 
 
 def signed_outputs(wallet, utxo_tx_id, utxo_out_idx, outputs, data=""):

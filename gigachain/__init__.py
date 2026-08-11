@@ -3,6 +3,7 @@ from .block import (
     Transaction,
     Input,
     Output,
+    UTXO,
     make_coinbase,
     new_genesis,
     compute_block_hash,
@@ -11,11 +12,18 @@ from .block import (
     meets_target,
     BLOCK_REWARD,
     DIFFICULTY,
+    INITIAL_DIFFICULTY,
+    MIN_DIFFICULTY,
+    MAX_DIFFICULTY,
+    DIFFICULTY_ADJUST_INTERVAL,
+    TARGET_BLOCK_TIME,
     COINBASE_TX_ID,
+    COINBASE_MATURITY,
     MAX_FUTURE_SKEW,
     MAX_MESSAGE_SIZE,
     MAX_TXS_PER_BLOCK,
     MAX_MEMPOOL_SIZE,
+    MAX_BLOCK_BYTES,
     RATE_LIMIT_MAX,
     RATE_LIMIT_WINDOW,
     PEER_PING_INTERVAL,
@@ -27,7 +35,9 @@ from .chain import (
     get_block,
     last_block,
     get_utxo_set,
+    block_size_bytes,
 )
+from .difficulty import expected_difficulty
 from .miner import mine_block
 from .wallet import (
     Wallet,

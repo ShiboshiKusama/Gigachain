@@ -150,14 +150,16 @@ def test_signatures_excluded_from_tx_id():
 # ---------------------------------------------------------------------------
 
 def test_signed_tx_accepted_in_chain():
+    from helpers import mature
     alice = Wallet.generate()
     bob = Wallet.generate()
 
     chain = [new_genesis(alice.address)]
+    mature(chain)
     genesis_coinbase = chain[0].transactions[0]
 
     tx = make_signed_tx(alice, genesis_coinbase.tx_id, 0, bob.address, BLOCK_REWARD)
-    block = mine_block(chain[-1], [tx], alice.address)
+    block = mine_block(chain[-1], [tx], alice.address, chain=chain)
     add_block(chain, block)
 
     ok, err = validate_chain(chain)
@@ -165,10 +167,12 @@ def test_signed_tx_accepted_in_chain():
 
 
 def test_unsigned_tx_rejected():
+    from helpers import mature
     alice = Wallet.generate()
     bob = Wallet.generate()
 
     chain = [new_genesis(alice.address)]
+    mature(chain)
     genesis_coinbase = chain[0].transactions[0]
 
     # No signature on input
@@ -176,31 +180,35 @@ def test_unsigned_tx_rejected():
         inputs=[Input(tx_id=genesis_coinbase.tx_id, output_index=0)],
         outputs=[Output(recipient=bob.address, amount=BLOCK_REWARD)],
     )
-    block = mine_block(chain[-1], [tx], alice.address)
+    block = mine_block(chain[-1], [tx], alice.address, chain=chain)
     with pytest.raises(ValueError, match="missing signature"):
         add_block(chain, block)
 
 
 def test_wrong_key_tx_rejected():
+    from helpers import mature
     alice = Wallet.generate()
     bob = Wallet.generate()
     eve = Wallet.generate()
 
     chain = [new_genesis(alice.address)]
+    mature(chain)
     genesis_coinbase = chain[0].transactions[0]
 
     # Eve signs a tx spending Alice's UTXO
     tx = make_signed_tx(eve, genesis_coinbase.tx_id, 0, bob.address, BLOCK_REWARD)
-    block = mine_block(chain[-1], [tx], alice.address)
+    block = mine_block(chain[-1], [tx], alice.address, chain=chain)
     with pytest.raises(ValueError, match="does not match UTXO recipient"):
         add_block(chain, block)
 
 
 def test_invalid_signature_rejected():
+    from helpers import mature
     alice = Wallet.generate()
     bob = Wallet.generate()
 
     chain = [new_genesis(alice.address)]
+    mature(chain)
     genesis_coinbase = chain[0].transactions[0]
 
     inp = Input(tx_id=genesis_coinbase.tx_id, output_index=0)
@@ -208,27 +216,29 @@ def test_invalid_signature_rejected():
     inp.signature = "00" * 71   # garbage signature
     inp.public_key = alice.public_key_hex()
     tx = Transaction(inputs=[inp], outputs=[out])
-    block = mine_block(chain[-1], [tx], alice.address)
+    block = mine_block(chain[-1], [tx], alice.address, chain=chain)
     with pytest.raises(ValueError, match="invalid signature"):
         add_block(chain, block)
 
 
 def test_multi_block_signed_chain_valid():
+    from helpers import mature
     alice = Wallet.generate()
     bob = Wallet.generate()
     carol = Wallet.generate()
 
     chain = [new_genesis(alice.address)]
+    mature(chain)
 
-    # Block 1: alice spends genesis coinbase → bob
+    # alice spends genesis coinbase → bob
     genesis_coinbase = chain[0].transactions[0]
     tx1 = make_signed_tx(alice, genesis_coinbase.tx_id, 0, bob.address, BLOCK_REWARD)
-    block1 = mine_block(chain[-1], [tx1], alice.address)
+    block1 = mine_block(chain[-1], [tx1], alice.address, chain=chain)
     add_block(chain, block1)
 
-    # Block 2: bob spends his received UTXO → carol
+    # bob's non-coinbase UTXO is immediately spendable (not coinbase)
     tx2 = make_signed_tx(bob, tx1.tx_id, 0, carol.address, BLOCK_REWARD)
-    block2 = mine_block(chain[-1], [tx2], alice.address)
+    block2 = mine_block(chain[-1], [tx2], alice.address, chain=chain)
     add_block(chain, block2)
 
     ok, err = validate_chain(chain)

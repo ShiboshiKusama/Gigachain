@@ -12,11 +12,19 @@ from dataclasses import dataclass, field
 
 BLOCK_REWARD = 50
 
-# Number of leading hex zeros required for a valid block hash.
-# Fixed in Phase 2; dynamic adjustment comes in a later phase.
-DIFFICULTY = 4
+# Number of leading hex zeros required for a valid block hash (initial).
+# Dynamic adjustment applies after DIFFICULTY_ADJUST_INTERVAL blocks.
+INITIAL_DIFFICULTY = 4
+DIFFICULTY = INITIAL_DIFFICULTY  # backward-compatible alias for the initial value
+MIN_DIFFICULTY = 1
+MAX_DIFFICULTY = 6
+DIFFICULTY_ADJUST_INTERVAL = 20  # retarget every N blocks
+TARGET_BLOCK_TIME = 10           # seconds per block (target)
 
 COINBASE_TX_ID = "0" * 64  # sentinel: marks a coinbase input
+
+# Coinbase outputs cannot be spent until creation_height + COINBASE_MATURITY.
+COINBASE_MATURITY = 5
 
 # Reject blocks whose timestamp is more than this many seconds ahead of local time.
 MAX_FUTURE_SKEW = 2 * 3600  # 2 hours
@@ -27,6 +35,7 @@ MAX_MESSAGE_SIZE = 4 * 1024 * 1024  # 4 MiB
 # Resource caps (DoS / spam bounds for the prototype network).
 MAX_TXS_PER_BLOCK = 100          # non-coinbase txs a miner may include
 MAX_MEMPOOL_SIZE = 1000          # pending txs retained per node
+MAX_BLOCK_BYTES = 100_000        # max JSON-serialized block size (bytes)
 
 # Networking (Milestone 3)
 RATE_LIMIT_MAX = 60              # max inbound messages per IP per window
@@ -43,6 +52,15 @@ CONNECT_TIMEOUT = 5.0            # seconds for outbound TCP
 class Output:
     recipient: str   # address string
     amount: int
+
+
+@dataclass
+class UTXO:
+    """An unspent output with chain metadata for maturity checks."""
+    recipient: str
+    amount: int
+    height: int = 0
+    is_coinbase: bool = False
 
 
 @dataclass

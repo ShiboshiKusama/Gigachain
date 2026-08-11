@@ -1,16 +1,22 @@
 import time
+from typing import List, Optional
+
 from .block import (
     Block, Transaction, make_coinbase, compute_block_hash, meets_target,
-    DIFFICULTY, MAX_TXS_PER_BLOCK,
+    MAX_TXS_PER_BLOCK, MAX_BLOCK_BYTES, INITIAL_DIFFICULTY,
 )
+from .chain import block_size_bytes
+from .difficulty import expected_difficulty
 
 
 def mine_block(
     previous: Block,
-    transactions: list[Transaction],
+    transactions: List[Transaction],
     miner_address: str,
     fees: int = 0,
     max_txs: int = MAX_TXS_PER_BLOCK,
+    difficulty: Optional[int] = None,
+    chain: Optional[List[Block]] = None,
 ) -> Block:
     """
     Mine a new block on top of `previous`.
@@ -18,19 +24,42 @@ def mine_block(
     Builds a block candidate with a coinbase transaction prepended,
     then increments nonce until the block hash meets the difficulty target.
 
-    At most ``max_txs`` non-coinbase transactions are included (default
-    MAX_TXS_PER_BLOCK). Callers should pass fees for only the included set.
+    Difficulty defaults to ``expected_difficulty(chain, next_height)`` when
+    ``chain`` is provided; otherwise ``INITIAL_DIFFICULTY``.
 
-    SHA-256 is used as a prototype hash function only.
-    The final hash function will be chosen for CPU-friendliness before mainnet.
+    Transactions are included in order until MAX_TXS_PER_BLOCK or
+    MAX_BLOCK_BYTES would be exceeded. Callers should pass fees for the
+    selected set when possible; if truncation occurs, fees are recalculated
+    only if the caller already passed the correct subset.
     """
     index = previous.index + 1
     timestamp = int(time.time())
-    selected = list(transactions)[:max_txs]
+
+    if difficulty is None:
+        if chain is not None:
+            difficulty = expected_difficulty(chain, index)
+        else:
+            difficulty = INITIAL_DIFFICULTY
+
+    # Select txs under count + size caps (size checked with provisional coinbase)
+    selected: List[Transaction] = []
+    for tx in list(transactions)[:max_txs]:
+        trial = selected + [tx]
+        coinbase = make_coinbase(miner_address, index, fees=0)
+        provisional = Block(
+            index=index,
+            timestamp=timestamp,
+            previous_hash=previous.hash,
+            transactions=[coinbase] + trial,
+            nonce=0,
+        )
+        if block_size_bytes(provisional) > MAX_BLOCK_BYTES:
+            break
+        selected.append(tx)
+
     coinbase = make_coinbase(miner_address, index, fees)
     all_txs = [coinbase] + selected
 
-    # Build the initial block candidate (merkle_root computed once here)
     block = Block(
         index=index,
         timestamp=timestamp,
@@ -40,8 +69,7 @@ def mine_block(
     )
 
     # Mining loop: increment nonce until hash meets target.
-    # merkle_root is fixed; only nonce and hash change each iteration.
-    while not meets_target(block.hash, DIFFICULTY):
+    while not meets_target(block.hash, difficulty):
         block.nonce += 1
         block.hash = compute_block_hash(block)
 

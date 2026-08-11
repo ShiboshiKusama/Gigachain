@@ -88,7 +88,9 @@ SPEC.md             Early-phase protocol notes (partially superseded by code)
 | Constant | Value |
 |----------|-------|
 | `BLOCK_REWARD` | 50 |
-| `DIFFICULTY` | 4 leading hex zeros |
+| `INITIAL_DIFFICULTY` | 4 leading hex zeros (retargets) |
+| `COINBASE_MATURITY` | 5 blocks |
+| `MAX_BLOCK_BYTES` | 100_000 |
 | `MAX_INSCRIPTION_SIZE` | 520 bytes |
 | `MAX_FUTURE_SKEW` | 2 hours |
 | `MAX_MESSAGE_SIZE` | 4 MiB |

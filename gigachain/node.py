@@ -301,8 +301,10 @@ class Node:
 
             elif msg_type == "NEW_TRANSACTION":
                 tx = tx_from_dict(msg["tx"])
-                utxo_set = get_utxo_set(self.get_chain())
-                ok, err = self.mempool.add(tx, utxo_set)
+                chain = self.get_chain()
+                utxo_set = get_utxo_set(chain)
+                spend_height = chain[-1].index + 1
+                ok, err = self.mempool.add(tx, utxo_set, spend_height=spend_height)
                 if not ok:
                     logger.debug("rejected tx from %s: %s", peer_ip, err)
 
@@ -495,8 +497,10 @@ class Node:
                 replaced = True
 
         if replaced:
-            new_utxo_set = get_utxo_set(self.get_chain())
-            self.mempool.revalidate(new_utxo_set)
+            chain = self.get_chain()
+            new_utxo_set = get_utxo_set(chain)
+            spend_height = chain[-1].index + 1
+            self.mempool.revalidate(new_utxo_set, spend_height=spend_height)
             self._mark_peer_ok(host, port)
             logger.info(
                 "replaced chain with peer %s:%s (length %s)",
@@ -542,8 +546,10 @@ class Node:
     # ------------------------------------------------------------------
 
     def add_transaction(self, tx: Transaction) -> Tuple[bool, Optional[str]]:
-        utxo_set = get_utxo_set(self.get_chain())
-        return self.mempool.add(tx, utxo_set)
+        chain = self.get_chain()
+        utxo_set = get_utxo_set(chain)
+        spend_height = chain[-1].index + 1
+        return self.mempool.add(tx, utxo_set, spend_height=spend_height)
 
     # ------------------------------------------------------------------
     # Chain accessors (thread-safe)
