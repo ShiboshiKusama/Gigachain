@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
 """
 Gigachain Block Explorer
-Run: python explorer.py [--port 8080]
+Run:
+  python explorer.py --port 8080                  # seeded demo chain
+  python explorer.py --data-dir ./data-node1      # live node data dir
 
-Seeds a small demo chain on startup for visual inspection.
 No external dependencies beyond what gigachain already requires.
 """
 import argparse
 import html as _html
+import os
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from gigachain import (
     Wallet, new_genesis, mine_block, add_block, get_utxo_set,
-    sign_transaction, BLOCK_REWARD, COINBASE_TX_ID,
+    sign_transaction, BLOCK_REWARD, COINBASE_TX_ID, load_chain,
 )
 from gigachain.block import Input, Output, Transaction
 from gigachain.inscription import make_inscription_tx, Indexer
+from gigachain.storage import chain_path
 
 # ---------------------------------------------------------------------------
 # Demo chain
@@ -171,6 +175,7 @@ def h(text) -> str:
 
 def page(title: str, body: str, search_val: str = "") -> str:
     sv = h(search_val)
+    mode = STATE.get("mode_label", "demo chain")
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -182,7 +187,7 @@ def page(title: str, body: str, search_val: str = "") -> str:
 <body>
 <header>
   <a href="/">&#9642; Gigachain Explorer</a>
-  <span>demo chain</span>
+  <span>{h(mode)}</span>
 </header>
 <main>
   <form class="search" action="/search" method="get">
@@ -430,10 +435,6 @@ def render_not_found(query: str) -> str:
 # Request handler
 # ---------------------------------------------------------------------------
 
-# Global state — set once before server starts
-STATE: dict = {}
-
-
 def find_tx(tx_id: str, chain):
     for block in chain:
         for tx in block.transactions:
@@ -460,6 +461,7 @@ class ExplorerHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        refresh_state_if_needed()
         chain = STATE["chain"]
         indexer = STATE["indexer"]
         known = STATE["known"]
@@ -524,29 +526,102 @@ class ExplorerHandler(BaseHTTPRequestHandler):
 
 
 # ---------------------------------------------------------------------------
+# Live / demo state
+# ---------------------------------------------------------------------------
+
+STATE: dict = {
+    "chain": [],
+    "indexer": None,
+    "known": {},
+    "mode_label": "demo chain",
+    "data_dir": None,
+    "mtime": None,
+}
+
+
+def load_live_chain(data_dir: str):
+    """Load chain.json from a node data dir and build an indexer."""
+    chain = load_chain(data_dir)
+    if chain is None:
+        raise FileNotFoundError(
+            f"No chain.json in {data_dir}. Run a node with --data-dir first."
+        )
+    indexer = Indexer()
+    indexer.scan(chain)
+    path = chain_path(data_dir)
+    mtime = path.stat().st_mtime if path.exists() else None
+    return chain, indexer, {}, mtime
+
+
+def refresh_state_if_needed() -> None:
+    """Reload chain from disk when the file changes (live mode only)."""
+    data_dir = STATE.get("data_dir")
+    if not data_dir:
+        return
+    path = chain_path(data_dir)
+    if not path.exists():
+        return
+    mtime = path.stat().st_mtime
+    if STATE.get("mtime") is not None and mtime == STATE["mtime"]:
+        return
+    try:
+        chain, indexer, known, mtime = load_live_chain(data_dir)
+        STATE["chain"] = chain
+        STATE["indexer"] = indexer
+        STATE["known"] = known
+        STATE["mtime"] = mtime
+    except Exception:
+        pass  # keep previous snapshot if reload fails mid-write
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(description="Gigachain Block Explorer")
     parser.add_argument("--port", type=int, default=8080, help="HTTP port (default: 8080)")
+    parser.add_argument(
+        "--data-dir",
+        default=None,
+        help="Load chain.json from a node data directory (live mode)",
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Force seeded demo chain even if --data-dir is set",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address (default: 127.0.0.1)",
+    )
     args = parser.parse_args()
 
-    print("Building demo chain (mining a few blocks, please wait)…")
-    t0 = time.time()
-    chain, indexer, known = build_demo_chain()
-    elapsed = time.time() - t0
-    print(f"Demo chain ready: {len(chain)} blocks in {elapsed:.1f}s")
-    print(f"  miner : {known['miner']}")
-    print(f"  alice : {known['alice']}")
-    print(f"  bob   : {known['bob']}")
+    if args.data_dir and not args.demo:
+        print(f"Loading chain from {args.data_dir} …")
+        chain, indexer, known, mtime = load_live_chain(args.data_dir)
+        STATE["data_dir"] = args.data_dir
+        STATE["mtime"] = mtime
+        STATE["mode_label"] = f"live · {args.data_dir}"
+        print(f"Loaded {len(chain)} blocks (reloads when chain.json changes)")
+    else:
+        print("Building demo chain (mining a few blocks, please wait)…")
+        t0 = time.time()
+        chain, indexer, known = build_demo_chain()
+        elapsed = time.time() - t0
+        print(f"Demo chain ready: {len(chain)} blocks in {elapsed:.1f}s")
+        print(f"  miner : {known['miner']}")
+        print(f"  alice : {known['alice']}")
+        print(f"  bob   : {known['bob']}")
+        STATE["mode_label"] = "demo chain"
 
     STATE["chain"] = chain
     STATE["indexer"] = indexer
     STATE["known"] = known
 
-    server = HTTPServer(("127.0.0.1", args.port), ExplorerHandler)
-    print(f"\nExplorer running at http://127.0.0.1:{args.port}/")
+    server = HTTPServer((args.host, args.port), ExplorerHandler)
+    print(f"\nExplorer running at http://{args.host}:{args.port}/")
     print("Press Ctrl+C to stop.\n")
     try:
         server.serve_forever()

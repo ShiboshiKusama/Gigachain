@@ -66,5 +66,7 @@ from .storage import (
     load_wallet,
     load_or_create_wallet,
     ensure_data_dir,
+    wallet_is_encrypted,
 )
 from .rate_limit import RateLimiter
+from .crypto_util import encrypt_private_key_hex, decrypt_private_key_hex

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gigachain"
+version = "0.1.0"
+description = "CPU-mineable proof-of-work blockchain prototype (UTXO)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Shibo" }]
+dependencies = [
+    "ecdsa>=0.18",
+]
+keywords = ["blockchain", "utxo", "pow", "prototype"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+gigachain-node = "run_node:main"
+gigachain-explorer = "explorer:main"
+
+[tool.setuptools]
+py-modules = ["run_node", "explorer"]
+
+[tool.setuptools.packages.find]
+include = ["gigachain*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

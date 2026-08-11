@@ -5,44 +5,55 @@ CPU-mineable proof-of-work blockchain prototype (UTXO model).
 > SHA-256 is a **learning placeholder**. A final CPU-friendly hash function
 > will be chosen before any real network launch.
 
-## Features
+**Protocol:** see [PROTOCOL.md](PROTOCOL.md) (v0.1). Design notes in
+[ARCHITECTURE.md](ARCHITECTURE.md). Roadmap in [ROADMAP.md](ROADMAP.md).
 
-- UTXO transactions with ECDSA (secp256k1) signatures
-- Proof-of-work mining with fixed difficulty
-- Mempool with fee prioritization
-- Transaction fees paid to the miner via coinbase
-- Minimal TCP peer-to-peer sync and broadcast
-- On-chain inscriptions (hex data, 520-byte cap)
-- Local block explorer and interactive node CLI
-
-## Setup
+## Install
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e ".[dev]"
 ```
+
+This provides console commands:
+
+| Command | Same as |
+|---------|---------|
+| `gigachain-node` | `python run_node.py` |
+| `gigachain-explorer` | `python explorer.py` |
+
+Or keep using the scripts directly with `pip install -r requirements.txt`.
 
 ## Run tests
 
 ```bash
-pytest tests/ -v
+pytest tests/ -q
 ```
 
 ## Run a node
 
 ```bash
 # Terminal 1
-python run_node.py --port 9333 --data-dir ./data-node1
+gigachain-node --port 9333 --data-dir ./data-node1
 
-# Terminal 2 (peer of the first)
-python run_node.py --port 9334 --data-dir ./data-node2 --peers 127.0.0.1:9333
+# Terminal 2
+gigachain-node --port 9334 --data-dir ./data-node2 --peers 127.0.0.1:9333
 ```
 
-Chain and wallet are stored under `--data-dir` (`chain.json`, `wallet.json`).
-Restarting with the same directory keeps your keys and chain.
+### Encrypted wallet (optional)
 
-Commands at the prompt:
+```bash
+# Create / use password-protected wallet.json (v2)
+gigachain-node --port 9333 --data-dir ./data-node1 --encrypt-wallet
+# or
+export GIGACHAIN_WALLET_PASSWORD='your-password'
+gigachain-node --port 9333 --data-dir ./data-node1 --encrypt-wallet
+```
+
+Without a password, wallets remain plaintext v1 (local demo only).
+
+### REPL commands
 
 | Command | Description |
 |---------|-------------|
@@ -57,33 +68,35 @@ Commands at the prompt:
 | `save` | Force-write chain + wallet |
 | `quit` | Stop (auto-saves) |
 
-Logging: `--log-level DEBUG|INFO|WARNING|ERROR`. Background peer loop:
-disable with `--no-peer-loop`.
-
-**Note:** `wallet.json` is **unencrypted** (local demo only). Mine a few blocks
-first to fund the address before sending transactions.
+Logging: `--log-level DEBUG|INFO|WARNING|ERROR`.  
+Background peer loop: disable with `--no-peer-loop`.
 
 ## Block explorer
 
 ```bash
-python explorer.py --port 8080
+# Seeded demo chain
+gigachain-explorer --port 8080
+
+# Live view of a node data directory (auto-reloads chain.json)
+gigachain-explorer --port 8080 --data-dir ./data-node1
 ```
 
-Open http://127.0.0.1:8080 — seeds a small demo chain for inspection.
+Open http://127.0.0.1:8080
 
 ## Project layout
 
 ```
-gigachain/          Core library (block, chain, wallet, mempool, node, …)
+gigachain/          Core library
 tests/              pytest suite
 run_node.py         Interactive multi-peer node
-explorer.py         Local HTTP block explorer
+explorer.py         HTTP block explorer
+PROTOCOL.md         Current protocol (v0.1)
 ARCHITECTURE.md     Design overview
 ROADMAP.md          Phased plan
-SPEC.md             Early-phase protocol notes (partially superseded by code)
+pyproject.toml      Install + entry points
 ```
 
-## Protocol constants
+## Protocol constants (defaults)
 
 | Constant | Value |
 |----------|-------|
@@ -99,6 +112,5 @@ SPEC.md             Early-phase protocol notes (partially superseded by code)
 
 ## Status
 
-Prototype / research chain. Not mainnet software. See `ARCHITECTURE.md` and
-`ROADMAP.md` for design intent and remaining work (difficulty adjustment,
-peer discovery, privacy research).
+Prototype / research chain. **Not mainnet software.** Privacy research and a
+final CPU-hard hash remain post-v0.1 (see ROADMAP).

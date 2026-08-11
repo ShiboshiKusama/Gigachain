@@ -19,7 +19,9 @@ Commands (typed at the prompt):
 """
 
 import argparse
+import getpass
 import logging
+import os
 import sys
 from typing import Optional
 
@@ -30,6 +32,7 @@ from gigachain import (
     new_genesis,
 )
 from gigachain.block import Input, Output, Transaction
+from gigachain.storage import wallet_is_encrypted, wallet_path
 
 
 def parse_args():
@@ -61,7 +64,44 @@ def parse_args():
         action="store_true",
         help="Disable background peer ping/sync loop",
     )
+    p.add_argument(
+        "--password",
+        default=None,
+        help="Wallet password (or set GIGACHAIN_WALLET_PASSWORD). "
+             "Encrypts new wallets; required for encrypted wallets.",
+    )
+    p.add_argument(
+        "--encrypt-wallet",
+        action="store_true",
+        help="Encrypt the wallet file (prompts for password if not given)",
+    )
     return p.parse_args()
+
+
+def resolve_password(args) -> Optional[str]:
+    """Password from CLI, env, or interactive prompt when needed."""
+    pw = args.password or os.environ.get("GIGACHAIN_WALLET_PASSWORD")
+    if pw:
+        return pw
+    data_dir = args.data_dir
+    needs = args.encrypt_wallet or wallet_is_encrypted(data_dir)
+    if not needs:
+        # Creating first wallet without encryption
+        if not wallet_path(data_dir).exists() and args.encrypt_wallet:
+            needs = True
+    if wallet_is_encrypted(data_dir):
+        return getpass.getpass("Wallet password: ")
+    if args.encrypt_wallet and not wallet_path(data_dir).exists():
+        pw1 = getpass.getpass("New wallet password: ")
+        pw2 = getpass.getpass("Confirm password: ")
+        if pw1 != pw2:
+            print("Passwords do not match", file=sys.stderr)
+            sys.exit(1)
+        if not pw1:
+            print("Password cannot be empty", file=sys.stderr)
+            sys.exit(1)
+        return pw1
+    return None
 
 
 def parse_peers(peer_strings: list[str]) -> list[tuple[str, int]]:
@@ -83,16 +123,22 @@ def get_balance(wallet: Wallet, chain) -> tuple[int, list]:
     return total, owned
 
 
-def persist(node: Node, wallet: Wallet, data_dir: str) -> None:
-    """Write chain and wallet to data_dir."""
+def persist(
+    node: Node,
+    wallet: Wallet,
+    data_dir: str,
+    password: Optional[str] = None,
+) -> None:
+    """Write chain and wallet to data_dir. Pass password to keep v2 encryption."""
     save_chain(node.get_chain(), data_dir)
-    save_wallet(wallet, data_dir)
+    save_wallet(wallet, data_dir, password=password)
 
 
 def do_mine(
     node: Node,
     wallet: Wallet,
     data_dir: str,
+    password: Optional[str] = None,
 ) -> None:
     all_txs = node.mempool.get_transactions()
     txs = all_txs[:MAX_TXS_PER_BLOCK]
@@ -105,7 +151,7 @@ def do_mine(
         print(f"Block rejected: {err}")
         return
     node.broadcast_block(block)  # registered peers
-    persist(node, wallet, data_dir)
+    persist(node, wallet, data_dir, password=password)
     print(
         f"Mined block {block.index} hash={block.hash[:12]}... "
         f"reward={BLOCK_REWARD + total_fees} fees={total_fees} "
@@ -163,10 +209,16 @@ def do_tx(
         print(f"Transaction rejected: {err}")
 
 
-def repl(node: Node, wallet: Wallet, data_dir: str) -> None:
+def repl(
+    node: Node,
+    wallet: Wallet,
+    data_dir: str,
+    password: Optional[str] = None,
+) -> None:
     print(f"Node running on {node.host}:{node.port}")
     print(f"Data dir: {data_dir}")
     print(f"Wallet address: {wallet.address}")
+    print(f"Wallet encryption: {'on' if password else 'off (plaintext)'}")
     print(f"Chain length: {node.chain_length()}")
     print(f"Peers: {node.list_peers() or '(none)'}")
     print(
@@ -190,7 +242,7 @@ def repl(node: Node, wallet: Wallet, data_dir: str) -> None:
             break
 
         elif cmd == "mine":
-            do_mine(node, wallet, data_dir)
+            do_mine(node, wallet, data_dir, password=password)
 
         elif cmd == "tx" and len(parts) in (3, 4):
             try:
@@ -243,10 +295,10 @@ def repl(node: Node, wallet: Wallet, data_dir: str) -> None:
                     f"{'updated chain' if replaced else 'no change'}"
                 )
             if peers:
-                persist(node, wallet, data_dir)
+                persist(node, wallet, data_dir, password=password)
 
         elif cmd == "save":
-            persist(node, wallet, data_dir)
+            persist(node, wallet, data_dir, password=password)
             print(f"Saved chain + wallet to {data_dir}")
 
         else:
@@ -265,10 +317,17 @@ def main():
     )
     peers = parse_peers(args.peers)
     data_dir = args.data_dir
+    password = resolve_password(args)
 
-    wallet, created = load_or_create_wallet(data_dir)
+    try:
+        wallet, created = load_or_create_wallet(data_dir, password=password)
+    except ValueError as e:
+        print(f"Wallet error: {e}", file=sys.stderr)
+        sys.exit(1)
+
     if created:
-        print(f"Created new wallet → {wallet.address}")
+        mode = "encrypted" if password else "plaintext"
+        print(f"Created new wallet ({mode}) → {wallet.address}")
         print(f"  (saved under {data_dir}/wallet.json — keep this private)")
     else:
         print(f"Loaded wallet → {wallet.address}")
@@ -299,13 +358,13 @@ def main():
     for host, port in peers:
         if node.sync_from(host, port):
             print(f"Synced chain from {host}:{port} (length {node.chain_length()})")
-            persist(node, wallet, data_dir)
+            persist(node, wallet, data_dir, password=password)
             break
 
     try:
-        repl(node, wallet, data_dir)
+        repl(node, wallet, data_dir, password=password)
     finally:
-        persist(node, wallet, data_dir)
+        persist(node, wallet, data_dir, password=password)
         node.stop()
         print(f"Saved state to {data_dir}")
         print("Node stopped.")
