@@ -1,14 +1,20 @@
 # Gigachain
 
-CPU-mineable proof-of-work blockchain prototype (UTXO model).
+UTXO proof-of-work settlement. CPU-fair issuance. Auditable supply.
 
-> SHA-256 is a **learning placeholder**. A final CPU-friendly hash function
-> will be chosen before any real network launch.
+**There is no mainnet yet.** The Python tree is the v0.1 lab and conformance oracle. The money rules are the v1 constitution. The Rust tree is the reference node under construction.
 
-**Protocol:** see [PROTOCOL.md](PROTOCOL.md) (v0.1). Design notes in
-[ARCHITECTURE.md](ARCHITECTURE.md). Privacy research in
-[RESEARCH_PRIVACY.md](RESEARCH_PRIVACY.md), [THREAT_MODEL.md](THREAT_MODEL.md).
-Roadmap in [ROADMAP.md](ROADMAP.md).
+| Track | Where | Status |
+|-------|--------|--------|
+| Money rules | [docs/CONSTITUTION.md](docs/CONSTITUTION.md) | Draft |
+| Emission | [docs/EMISSION.md](docs/EMISSION.md) | Draft, 21M GIGA |
+| Launch gates | [docs/LAUNCH.md](docs/LAUNCH.md) | Not passed |
+| Implementer spec | [docs/PROTOCOL_V1.md](docs/PROTOCOL_V1.md) | Draft |
+| Python oracle | `gigachain/`, [PROTOCOL.md](PROTOCOL.md) v0.1 | Lab only |
+| Reference node | `node/` (`gigachaind`) | Scaffold |
+| Conformance | `conformance/` | Named vectors |
+
+Do not buy, list, or promote a ticker against this repository until every gate in `docs/LAUNCH.md` is true.
 
 ## Install
 
@@ -85,17 +91,27 @@ gigachain-explorer --port 8080 --data-dir ./data-node1
 
 Open http://127.0.0.1:8080
 
+## Reference node (Rust)
+
+```bash
+cd node
+cargo test --workspace
+cargo run -p gigachain-node
+```
+
+This binary is a scaffold. It does not peer, mine, or activate mainnet.
+
 ## Project layout
 
 ```
-gigachain/          Core library
-tests/              pytest suite
-run_node.py         Interactive multi-peer node
-explorer.py         HTTP block explorer
-PROTOCOL.md         Current protocol (v0.1)
-ARCHITECTURE.md     Design overview
-ROADMAP.md          Phased plan
-pyproject.toml      Install + entry points
+docs/               Constitution, emission, launch gates, protocol v1
+node/               Rust reference node workspace
+conformance/        Cross-implementation vectors
+gigachain/          Python v0.1 oracle
+tests/              pytest suite (lab rules)
+run_node.py         Interactive Python lab node
+explorer.py         HTTP explorer (lab)
+PROTOCOL.md         Lab protocol (v0.1)
 ```
 
 ## Protocol constants (defaults)
@@ -114,5 +130,5 @@ pyproject.toml      Install + entry points
 
 ## Status
 
-Prototype / research chain. **Not mainnet software.** Privacy research and a
-final CPU-hard hash remain post-v0.1 (see ROADMAP).
+Building toward a real settlement network. **Not money until launch gates pass.**
+SHA-256 in the Python lab is not the mainnet hash. See [docs/LAUNCH.md](docs/LAUNCH.md).

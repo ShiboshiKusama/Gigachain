@@ -12,3 +12,4 @@ gigachain-data/
 **/gigachain-data/
 data-node*/
 *.tmp
+node/target/

@@ -1,0 +1,12 @@
+[package]
+name = "gigachain-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gigachain v1 constants, encodings, and network identities"
+
+[dependencies]
+gigachain-crypto = { path = "../crypto" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+hex = { workspace = true }

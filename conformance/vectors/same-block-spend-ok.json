@@ -1,0 +1,121 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "id": "same-block-spend-ok",
+  "rule": "CONSTITUTION.md §6.2",
+  "should_accept": true,
+  "comment": "later tx in the same block may spend an earlier tx's output; order of application is block order",
+  "source": "tests/test_consensus.py::TestSameBlockChaining",
+  "v1_notes": "Kept in v1. Coinbase still cannot be spent in its own block.",
+  "oracle_constants": {
+    "BLOCK_REWARD": 50,
+    "COINBASE_MATURITY": 5,
+    "MAX_INSCRIPTION_SIZE": 520,
+    "COINBASE_TX_ID": "0000000000000000000000000000000000000000000000000000000000000000",
+    "INITIAL_DIFFICULTY": 4,
+    "MIN_DIFFICULTY": 1,
+    "MAX_DIFFICULTY": 6,
+    "DIFFICULTY_ADJUST_INTERVAL": 20,
+    "TARGET_BLOCK_TIME": 10,
+    "encoding": "python-v0.1-json"
+  },
+  "fixtures": {
+    "wallets": [
+      {
+        "label": "funded",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "4444444444444444444444444444444444444444444444444444444444444444",
+        "public_key_hex": "032c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991",
+        "address": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1"
+      },
+      {
+        "label": "alice",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+        "public_key_hex": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+        "address": "5b6b92b37b765963ab61d52a3171a54da33778c1"
+      },
+      {
+        "label": "bob",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+        "public_key_hex": "02466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27",
+        "address": "4c98afd617dc61c12995e7cd96067f2c4c29fd97"
+      }
+    ],
+    "utxo_set_before_block": [
+      {
+        "prev_txid": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c",
+        "vout": 0,
+        "recipient": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1",
+        "amount": 50,
+        "height": 1,
+        "is_coinbase": true
+      }
+    ],
+    "spend_height": 6,
+    "txs_in_block_order": [
+      {
+        "inputs": [
+          {
+            "tx_id": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c",
+            "output_index": 0,
+            "signature": "3045022100cb1a199658ea226e9dbf00e49e55e6e57e3e5902b8e18f610c3c39a312048b9d0220515732c731feb116d07f83c6c428754d249eb49f6e8374678382ba485c06fb84",
+            "public_key": "032c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991"
+          }
+        ],
+        "outputs": [
+          {
+            "recipient": "5b6b92b37b765963ab61d52a3171a54da33778c1",
+            "amount": 50
+          }
+        ],
+        "data": "",
+        "tx_id": "dda07e848a63d22c61c56a481565c805eec1d2e3aee5bc14cf00c135fa09dc48",
+        "signing_preimage": {
+          "utf8": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c:0|5b6b92b37b765963ab61d52a3171a54da33778c1:50|",
+          "hex": "666538343761303737333731656536346333373135623163633530343965626264333766656339666234393564623164333631333537316362373132626532633a307c356236623932623337623736353936336162363164353261333137316135346461333337373863313a35307c"
+        }
+      },
+      {
+        "inputs": [
+          {
+            "tx_id": "dda07e848a63d22c61c56a481565c805eec1d2e3aee5bc14cf00c135fa09dc48",
+            "output_index": 0,
+            "signature": "304402206ac647b36dc728c27beb700db704931683d83783ece9d34a3890820480ea8c670220730cfed15f7bfb2a116c4ceb31619f2689e01ba3bd93399962ede71cb0f4fccf",
+            "public_key": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa"
+          }
+        ],
+        "outputs": [
+          {
+            "recipient": "4c98afd617dc61c12995e7cd96067f2c4c29fd97",
+            "amount": 50
+          }
+        ],
+        "data": "",
+        "tx_id": "20e59136e620817c33b987bd5562154f67cf4b509cc19fcdc20bcfc888f111a5",
+        "signing_preimage": {
+          "utf8": "dda07e848a63d22c61c56a481565c805eec1d2e3aee5bc14cf00c135fa09dc48:0|4c98afd617dc61c12995e7cd96067f2c4c29fd97:50|",
+          "hex": "646461303765383438613633643232633631633536613438313536356338303565656331643265336165653562633134636630306331333566613039646334383a307c346339386166643631376463363163313239393565376364393630363766326334633239666439373a35307c"
+        }
+      }
+    ],
+    "oracle": {
+      "tx1": {
+        "error": null,
+        "fee": 0,
+        "accepted": true
+      },
+      "tx2": {
+        "error": null,
+        "fee": 0,
+        "accepted": true
+      }
+    },
+    "expected_final_output": {
+      "prev_txid": "20e59136e620817c33b987bd5562154f67cf4b509cc19fcdc20bcfc888f111a5",
+      "vout": 0,
+      "recipient": "4c98afd617dc61c12995e7cd96067f2c4c29fd97",
+      "amount": 50
+    }
+  }
+}

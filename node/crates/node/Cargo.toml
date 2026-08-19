@@ -1,0 +1,17 @@
+[package]
+name = "gigachain-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reference node binary (v1). Not activated as mainnet."
+
+[[bin]]
+name = "gigachaind"
+path = "src/main.rs"
+
+[dependencies]
+gigachain-protocol = { path = "../protocol" }
+gigachain-crypto = { path = "../crypto" }
+gigachain-consensus = { path = "../consensus" }
+gigachain-storage = { path = "../storage" }
+gigachain-p2p = { path = "../p2p" }

@@ -1,0 +1,1434 @@
+m-block	rewrite
+  CHANGE replace UTF-8 SHA-256 string preimages with binary txid/merkle/header encodings
+  CHANGE header = version||prev||merkle||time||nBits||nonce||extra_nonce_root; PoW ≠ SHA-256 (RandomX gate)
+  CHANGE emission: 5e9 base units + 33 halvings; drop flat BLOCK_REWARD=50
+  CHANGE time/diff: 60s, retarget 2016, nBits target; drop MIN/MAX hex-zero clamp
+  CHANGE COINBASE_MATURITY 5→100; MAX_BLOCK_BYTES 100k→1MB; MAX_TXS_PER_BLOCK policy-only
+  CHANGE freeze genesis (timestamp + commitment); unspendable coinbase; mining starts at 1
+  CHANGE stop live time.time() and per-host new_genesis(host)
+  CHANGE amounts as u64 base units; consensus dust 546
+  KEEP txid commits to inputs+outputs+data and excludes signatures
+  KEEP merkle over txids; odd last-leaf duplicate (Bitcoin shape)
+  KEEP exactly one coinbase, first in block; dummy input encodes height
+  KEEP coinbase value = subsidy(height)+fees exactly; unsigned
+  KEEP genesis index 0, prev_hash 64 zeros, PoW-exempt; header still serialized
+  KEEP recompute hash/merkle/txid on receipt; never trust stored digests
+m-chain	keep-as-spec
+  CHANGE Crash-safe incremental UTXO + undo; apply spend-then-create (not get_utxo_set create-then-spend); stop full rescan on add_block
+  CHANGE Reject intra-tx duplicate outpoints and duplicate txids (current loop can double-count a UTXO and inflate fees)
+  CHANGE Reorg = disconnect to ancestor + connect by work; ban GET_CHAIN wholesale replace; length is not a selection key
+  CHANGE Coinbase maturity 100; height-0 coinbase unspendable; subsidy 5e9>>halvings + fees exactly
+  CHANGE Consensus dust 546; checked u64 amounts; max block 1_000_000 bytes; MAX_TXS_PER_BLOCK is policy only
+  CHANGE Timestamps: MTP of last 11 and <=2h ahead; drop non-decreasing-only
+  CHANGE Split header checks from UTXO connect; wall clock only for future-skew
+  CHANGE chain.json / in-memory list is regtest-only; mainnet needs block files, header index, undo
+  KEEP Same-block spend: later tx may spend an earlier non-coinbase output; block order is apply order
+  KEEP Coinbase omitted from the working set until after the block; cannot be spent in its own block
+  KEEP Coinbase value == subsidy+fees exactly; only the first tx may be coinbase; height in the dummy input
+  KEEP Shared validate_regular_transaction for chain and mempool; claimed-set double-spend
+  KEEP Always recompute block hash and merkle; never trust stored fields
+  KEEP Strictly positive output amounts; inscription cap in the same validation path
+m-validation	rewrite
+  CHANGE Reject intra-tx duplicate outpoints (same input counted twice is inflation).
+  CHANGE Consensus dust 546; amounts u64 only; cap vs 21e6*1e8; reject bool/float.
+  CHANGE Subsidy = 5e9 >> (h/2102400) + fees exactly; genesis coinbase unspendable.
+  CHANGE Maturity 100; BIP34 height; fold coinbase checks (incl. data size) into this module.
+  CHANGE libsecp256k1 + strict DER + low-S; compressed pubkey; HASH160/bech32 gc/tg/rg.
+  CHANGE Binary tx + sighash (version/seq/locktime/data), not UTF-8 string preimage.
+  CHANGE Inscription 0–520 raw bytes in txid+sighash; do not freeze st1/st2 as consensus.
+  CHANGE Type-check output/input values on decode so JSON cannot inject non-integers.
+  KEEP One shared validator so mempool and chain cannot drift.
+  KEEP Same-block spends via working UTXO + claimed; coinbase not spendable in its block.
+  KEEP txid excludes signatures; sighash covers inputs, outputs, and inscription.
+  KEEP sum(inputs) >= sum(outputs); remainder is fee only, claimed in that coinbase.
+  KEEP Positive outputs; coinbase is not a regular/mempool tx.
+  KEEP Empty inscription = none; 520-byte cap; data committed in txid and sig.
+m-miner	rewrite
+  CHANGE Replace UTF-8 SHA-256 + hex-zero target with RandomX over a binary header + nBits
+  CHANGE Native miner only on testnet/mainnet; Python loop is regtest/oracle
+  CHANGE Add extra_nonce (coinbase commitment) and roll timestamp/MTP during search
+  CHANGE Abort and rebuild on new tip; expose GBT/Stratum
+  CHANGE Subsidy 5e9>>halvings; exact coinbase; maturity 100
+  CHANGE Recompute fees after truncation; 1MB binary weight; MAX_TXS is policy
+  CHANGE No GIL hash loop; parallel workers
+  CHANGE Uncapped work 2^256/(target+1); drop MIN/MAX hex-zero clamp
+  KEEP Coinbase is first, unsigned, height in dummy input
+  KEEP Coinbase value is subsidy+fees only
+  KEEP Select txs under a size/policy cap, apply in block order
+  KEEP Same-block spends allowed; coinbase not spendable in its own block
+  KEEP Search until hash meets the required target
+  KEEP Target/work taken from the prefix before this height
+m-wallet	rewrite
+  CHANGE Address = bech32(HRP gc|tg|rg, ver 0x00 || HASH160(33B compressed pubkey)); drop SHA256[:40] hex
+  CHANGE libsecp256k1 only (RFC 6979, low-S, strict DER); ban Python ecdsa on testnet/mainnet
+  CHANGE Replace UTF-8 _tx_signing_message with binary preimage (ver, prevouts, outputs, data, locktime, sighash); hash256
+  CHANGE Per-input script_sig (pubkey+sig); stop copying one signature onto every input
+  CHANGE Wallet is network-aware; reject wrong-HRP / mixed-network addresses
+  CHANGE Accept only compressed 02/03 on-curve pubkeys; reject other prefixes and uncompressed
+  CHANGE Conformance vectors + one-way mapping so prototype hex addresses never decode on mainnet
+  CHANGE Encrypted wallet default; refuse plaintext v1 key files on testnet/mainnet
+  KEEP secp256k1 ECDSA with compressed 33-byte pubkeys
+  KEEP Signatures excluded from txid
+  KEEP Signature commits to inputs, outputs, and inscription data
+  KEEP Coinbase remains unsigned
+  KEEP Spend: provided pubkey must hash to UTXO recipient (P2PKH-equivalent)
+  KEEP Restore from a 32-byte private key
+m-mempool	rewrite
+  CHANGE Rank and mine by ancestor feerate (base units per serialized vbyte), not raw fee; txid tie-break
+  CHANGE Replace the 1000-count hard reject with a weight/byte budget and evict lowest feerate when full
+  CHANGE Enforce min-relay-feerate and consensus dust (546); stop accepting zero-fee filler
+  CHANGE Define replacement: full or opt-in RBF (sequence) with incremental-fee and conflict rules; first-seen is not money policy
+  CHANGE Allow limited unconfirmed descendants (CPFP) with ancestor/descendant count and size caps
+  CHANGE On reorg, re-admit txs from disconnected blocks instead of only dropping now-invalid ones
+  CHANGE Reject oversized txs at accept (align to 1_000_000-byte block weight); expire stale entries
+  CHANGE Do not pre-sum fees for a count slice the miner may later truncate on size
+  KEEP Shared validate_regular_transaction so the pool never holds a consensus-invalid tx
+  KEEP Reject coinbase; at most one mempool tx may claim a given UTXO
+  KEEP Store fee as sum(inputs)-sum(outputs) and drop confirmed txids after a block
+  KEEP Revalidate the whole pool against the new UTXO set after a reorg
+m-node	rewrite
+  CHANGE Drop GET_CHAIN/CHAIN; locators + getheaders + getdata only
+  CHANGE Persistent binary sockets: magic, version/verack, inv, addr
+  CHANGE Cap headers/blocks by locator window; no tip-to-genesis dump
+  CHANGE Eclipse: DNS/hardcoded seeds, outbound+feeler slots; ignore unauth NEW_BLOCK.sender
+  CHANGE DoS: inbound slots, timeouts, ban score, cost-based limits; no thread-per-accept
+  CHANGE Reorg via header index + undo, not wholesale in-memory chain swap
+  CHANGE Network magic/port isolation; refuse mixed nets
+  CHANGE Persist peers.json + banlist; cap peer book
+  KEEP Length-prefix framing + 4 MiB payload cap
+  KEEP Reject foreign genesis
+  KEEP Adopt peer only after validate_chain + more work
+  KEEP Headers-first, then incremental blocks when peer extends tip
+  KEEP Per-IP inbound rate-limit idea
+  KEEP PING/PONG with nonce match
+m-serialization	rewrite
+  CHANGE Replace JSON dicts as consensus/P2P/size codec with a frozen binary encoding (CONSTITUTION §6–7).
+  CHANGE Block id = hash of binary header version||prev||merkle||time||nBits||nonce||extra_nonce_root, not UTF-8 colon-join.
+  CHANGE txid = double-SHA256 of signing serialization excluding script_sig; ECDSA must sign those same bytes.
+  CHANGE Merkle over 32-byte txids (odd-duplicate-last), not hex-string SHA256 concat.
+  CHANGE Consensus size = binary weight, cap 1_000_000; drop JSON compact 100_000 as a money rule.
+  CHANGE Add version, sequence, locktime, script_sig/script_pk, nBits, extra_nonce; amounts as u64 base units.
+  CHANGE Strict decode: reject truncated/overlong/unknown-version/extra bytes; no silent .get() defaults.
+  CHANGE JSON *_to_dict only for explorer/regtest; forbid GET_CHAIN full-chain JSON on testnet/mainnet.
+  KEEP Signatures never enter txid.
+  KEEP Recompute hash/merkle/txid on decode; never trust wire identity.
+  KEEP Inscription data committed in txid and the sign preimage.
+  KEEP Block tx order is application order (same-block spends).
+  KEEP Encoding must be deterministic and fully specified.
+m-storage	rewrite
+  CHANGE Ban chain.json on testnet/mainnet; store binary block files, not one JSON array.
+  CHANGE Persist a crash-safe UTXO set; stop rebuilding it from the full chain in RAM.
+  CHANGE Persist a header index for headers-first IBD and work comparison.
+  CHANGE Persist undo so reorgs can reverse UTXO without a full rescan.
+  CHANGE Append incrementally; do not rewrite the whole chain on every persist.
+  CHANGE Encrypt wallets by default; refuse plaintext v1 on testnet/mainnet.
+  CHANGE Persist peers and banlist (constitution §11); storage.py has neither.
+  CHANGE Implement node/crates/storage beyond MemoryStore; that crate is the operator backend.
+  KEEP Atomic write: temp file, fsync, os.replace.
+  KEEP Missing store returns None; corrupt/empty store is a hard fail.
+  KEEP Never accept persisted blocks without validation.
+  KEEP Versioned on-disk payloads.
+  KEEP Wallet file 0o600 and address-must-match-derived-key.
+  KEEP UTXO records keep height and coinbase flag for maturity.
+m-inscription	rewrite
+  CHANGE Enforce 520B (or forbid data) on coinbase; chain skips it today so miners can put ~1MB in coinbase.data
+  CHANGE Fix prune vs txid: commit H(data) and store payload out-of-line, or delete CONSTITUTION §6.4 prune language — raw data-in-txid is not prunable
+  CHANGE Consensus type is canonical 0–520 raw bytes; hex/0x/lowercase mutation is not a wire format
+  CHANGE Split policy from consensus: 520 is consensus; relay, min feerate, indexing, historical prune are policy
+  CHANGE Charge fee-per-weight; absolute-fee mempool lets 520B grief cheaply
+  CHANGE Do not reuse data for stealth st1/st2; keep markers wallet-only
+  CHANGE Indexer is optional and bounded, not a consensus oracle or full-history RAM map
+  KEEP Optional per-tx data; empty means no inscription
+  KEEP Hard 520-byte cap on regular txs
+  KEEP Data (or its hash) committed in txid so it cannot be stripped silently
+  KEEP Sighash covers data or H(data)
+  KEEP No UTXO/balance/ownership effect; not a VM or token standard
+m-difficulty	rewrite
+  CHANGE Replace leading-hex-zero + ±1 steps with compact nBits in the header; accept iff hash ≤ target as uint256
+  CHANGE Drop MIN/MAX_DIFFICULTY (1–6); no laptop max-difficulty clamp
+  CHANGE Retarget every 2016 at 60s; new_target = old * timespan/expected, timespan clamped to [0.25×, 4×]
+  CHANGE Work = 2^256 / (target + 1), not 16**leading_zeros
+  CHANGE Selection is work-only; drop length as a key (tip hash last resort)
+  CHANGE Full compact encode/decode: reject overflow, negative bit, zero/oversize targets
+  CHANGE Store/commit nBits; incremental header work, not O(n²) expected_difficulty rebuilds
+  KEEP Most-work chain selection (not longest-chain first)
+  KEEP Genesis is not PoW-checked and contributes 0 work
+  KEEP Retarget is deterministic from prefix timestamps, not wall clock
+  KEEP Work is a function of the required target, not hash luck
+  KEEP Future-skew remains a separate timestamp check
+m-stealth	keep-as-spec
+  CHANGE Do not freeze st1/st2 as protocol; those prefixes fingerprint every stealth tx
+  CHANGE Stop writing subaddress index into tx.data (st2 leaks the receive index unused by scan)
+  CHANGE Do not piggyback R on the 520-byte inscription data field
+  CHANGE View-only scan via P = sG + B_i; spend key only to derive x = s + b_i
+  CHANGE Drop v1 single-key from any mainnet wallet API
+  CHANGE ga2 needs checksum + network HRP; raw hex is not a money address
+  CHANGE libsecp256k1 only; reject invalid/infinity R
+  CHANGE After testnet, scan unmarked BIP-352-style silent payments — do not consensus-encode R
+  KEEP Wallet-layer only: consensus still sees ordinary P2PKH-equivalent outputs
+  KEEP Dual-key view/spend (a/A scan, b/B spend); published identity never on-chain
+  KEEP One-time P = Hs(shared)·G + B (CryptoNote / silent-pay equivalent)
+  KEEP Subaddresses share one view key with distinct spend points B_i
+  KEEP Amounts stay transparent; no rings or confidential amounts in v1
+m-ratelimit	rewrite
+  CHANGE Evict idle keys and cap the map (unique-IP memory DoS)
+  CHANGE Ban score + persistent banlist (CONSTITUTION §10, LAUNCH Gate 4)
+  CHANGE Connection slots: max inbound/outbound + reserved feelers; refuse before thread spawn
+  CHANGE Normalize IPv4-mapped IPv6; aggregate IPv6 /64 (and CGNAT /24 policy)
+  CHANGE Per-command cost so GET_HEADERS/GET_BLOCKS/GET_CHAIN cannot share PING's budget
+  CHANGE Implement the same manager in Rust p2p; Python stays oracle only
+  CHANGE On exceed: increment score and disconnect, not a silent hang
+  KEEP Per-IP (per-key) sliding window as the rate primitive
+  KEEP Thread-safe allow() that fails closed
+  KEEP Independent keys; configurable max/window
+  KEEP Charge inbound before reading/processing the payload
+m-crypto	rewrite
+  CHANGE Replace SHA-256 keystream XOR with a standard AEAD (ChaCha20-Poly1305 or AES-256-GCM).
+  CHANGE Replace PBKDF2-SHA256/200k with Argon2id (or scrypt) at frozen memory/time params.
+  CHANGE Bind version, kdf id, and KDF params as AAD; reject unknown kdf (field is currently unused).
+  CHANGE Clamp attacker-controlled KDF cost on decrypt (min+max) to stop wallet-file CPU DoS.
+  CHANGE Encrypt-by-default on testnet/mainnet; refuse plaintext v1 outside regtest.
+  CHANGE Drop --password/env unlock; prompt or fd only so secrets stay out of argv/ps.
+  CHANGE Freeze one versioned keystore spec and implement it in the Rust node.
+  CHANGE Strict salt/mac/ct length checks; zeroize password and raw key after use.
+  KEEP Password-based local keystore only; never a consensus primitive.
+  KEEP Verify integrity tag before releasing plaintext.
+  KEEP Constant-time tag compare (hmac.compare_digest).
+  KEEP Reject empty passwords; encrypt only 32-byte secp256k1 secrets.
+  KEEP Fresh random salt per encryption.
+  KEEP Versioned on-disk wallet so the format can migrate.
+m-runnode	rewrite
+  CHANGE Split gigachaind daemon from wallet/RPC client; drop stdin REPL as the money process
+  CHANGE Add --network {mainnet,testnet,regtest} with ports 9333/19333/19444, magic, HRP; refuse mixed data-dir
+  CHANGE Never mint genesis to the local wallet; load frozen unspendable genesis or exit
+  CHANGE Encrypt wallet by default; delete --password (argv leak); prompt/fd/env only
+  CHANGE Make --port optional (network default); keep loopback --host unless explicitly bound
+  CHANGE Stop implying chain.json; crash-safe headers/UTXO/undo backend
+  CHANGE tx amounts in base units (1 GIGA=1e8), dust 546, bech32 gc/tg/rg check
+  CHANGE Mine/IBD via RPC/policy, headers-first; no REPL sync that GET_CHAIN-dumps
+  KEEP Bind controls: --host and --port
+  KEEP Isolated --data-dir per instance
+  KEEP Bootstrap --peers host:port and runtime peer add
+  KEEP --log-level plus persist on clean shutdown
+  KEEP Encrypted wallet via prompt/env, never plaintext default on money nets
+  KEEP Operator visibility: tip, peers, ping; fee-aware send
+m-explorer	rewrite
+  CHANGE Strip Wallet/sign/mine/genesis from the explorer; it must not produce blocks or a demo money chain.
+  CHANGE Do not re-run Python validate_chain or independently derive UTXO as settlement; consume a node's already-accepted tip/UTXO/supply RPC.
+  CHANGE Label every page as a view of one node tip (network, height, tip hash); never present explorer state as consensus.
+  CHANGE Replace chain.json polling on testnet/mainnet with gigachaind RPC or the binary store; chain.json stays regtest-only.
+  CHANGE Add a supply page that must match node gettxoutsetinfo and the constitution emission schedule.
+  CHANGE Fail closed on reload/source errors; never keep a stale snapshot labeled live.
+  CHANGE Index by block hash as well as height; do not treat array index as canonical.
+  CHANGE Show GIGA/base units and bech32; complete spend+receive history without inventing balances.
+  KEEP Read-only HTTP browse of blocks, txs, addresses, and capped inscription bytes.
+  KEEP Default bind 127.0.0.1.
+  KEEP HTML-escape all rendered chain/user strings.
+  KEEP Search by height, txid, and address.
+  KEEP Optional live refresh of a single node's changing snapshot.
+  KEEP Inscriptions displayed as data, not tokens or executable state.
+t-chain	rewrite
+  CHANGE Freeze genesis: unspendable coinbase, not new_genesis(alice)+50
+  CHANGE Binary header + RandomX; drop UTF-8 SHA-256 compute_block_hash vectors
+  CHANGE txid/merkle = binary dSHA256, not hex-string concat
+  CHANGE Coinbase = subsidy(h)+fees in base units with halvings
+  CHANGE Timestamps: MTP-11 + 2h skew, not only non-decreasing
+  CHANGE bech32 HASH160 addresses; drop SHA256(pubkey)[:40]
+  CHANGE Coinbase maturity 100; drop mature()=5 from spend vectors
+  CHANGE Drop get_block/last_block; tighten coinbase-height so it is not a PoW fail
+  KEEP reject-overspend
+  KEEP reject-double-spend
+  KEEP reject-missing-utxo
+  KEEP coinbase-txid-unique-per-height + reject-wrong-coinbase-height
+  KEEP header-link: recompute-hash, prev-hash, index=parent+1
+  KEEP merkle-odd-duplicate-last over txids
+t-consensus	rewrite
+  CHANGE Replace ±1 hex-zero retarget and [1,6] clamps with nBits, 2016-block window, 60s, [0.25×,4×] timespan
+  CHANGE Work = 2^256/(target+1); drop 16**leading_zeros and hex-zero meets_target
+  CHANGE Length is not a chain-selection key; tip-hash only on equal work
+  CHANGE COINBASE_MATURITY 5→100; add H+99 reject / H+100 accept vectors
+  CHANGE Timestamps: MTP of last 11 plus 2h future skew, not just non-decreasing
+  CHANGE Size cap on binary 1_000_000 bytes, not JSON 100k monkeypatch
+  CHANGE Export frozen hex vectors to conformance/; stop remine-after-ts-rewrite as spec
+  CHANGE Split work-selection tests out of stealth file; no laptop MAX_DIFFICULTY
+  KEEP Immature coinbase rejected by both chain and mempool
+  KEEP Mature coinbase spendable at height >= create_height + COINBASE_MATURITY
+  KEEP Same-block later tx may spend earlier output; coinbase not in its own block
+  KEEP Heights before first retarget use the initial target
+  KEEP Fast window must raise difficulty; slow window must lower it
+  KEEP Most cumulative work wins; genesis contributes 0 work
+t-stealth	rewrite
+  CHANGE Do not freeze st1/st2 or subaddress index in tx.data
+  CHANGE One-time outputs: bech32 HASH160 (gc/tg/rg), not SHA256[:40] hex
+  CHANGE Replace raw ga2 hex with checksummed, network-HRP encoding
+  CHANGE View-only scan via P=sG+B_i without spend secret; test that, not a foreign keypair
+  CHANGE Drop v1 single-key from mainnet wallet vectors
+  CHANGE Frozen hex vectors (keys,r,R,P,addr); strip mine_block/validate_chain
+  CHANGE Tagged hash-to-scalar; libsecp256k1 not Python ecdsa
+  CHANGE Scanner must not require on-chain markers
+  KEEP Dual-key: view detects incoming P; spend scalar required to spend
+  KEEP One-time P=Hs(r·A)·G+B, R=r·G; chain sees ordinary P2PKH-equivalent
+  KEEP Subaddresses share A, distinct B_i; index 0 is the main spend point
+  KEEP Foreign keys cannot scan a payment to (A,B)
+  KEEP Recovered one-time privkey must control the output address
+  KEEP Shareable receive encoding carries view+spend pubs and index
+t-fees	rewrite
+  CHANGE assert sum(coinbase outputs)==subsidy(h)+fees, not outputs[0] vs BLOCK_REWARD=50
+  CHANGE use base units + halvings (5e9; genesis subsidy 0)
+  CHANGE miner must derive fees from included txs; drop trusted fees= knob
+  CHANGE recompute fees if the selected set is truncated
+  CHANGE u64 amounts; reject overflow
+  CHANGE consensus dust 546
+  CHANGE get_fee(unknown) must not return 0
+  CHANGE policy: sort by fee-rate/weight, not absolute fee
+  KEEP fee = sum(inputs) - sum(outputs)
+  KEEP outputs > inputs rejected on mempool and chain
+  KEEP coinbase value must equal subsidy + that block's fees exactly (over/under invalid)
+  KEEP fees claimed only in the including block's coinbase; no extra supply
+  KEEP zero-fee txs consensus-valid
+  KEEP multi-tx fee sum in one block
+t-hardening	rewrite
+  CHANGE Amounts are u64 base units; also reject outputs below dust 546
+  CHANGE Shared validator stays, but HASH160/bech32 + libsecp256k1 (hex SHA256[:40] gone)
+  CHANGE Inscription is 0–520 raw bytes; drop invalid-hex as consensus
+  CHANGE Keep 2h future cap; add MTP of last 11; drop prev-only non-decreasing
+  CHANGE Far-future tests must not remine UTF-8 SHA-256 leading-zero targets
+  CHANGE P2P binary length-prefix, still 4 MiB; JSON _send_msg/GET_CHAIN gone
+  CHANGE Invalid-block reject uses nBits/RandomX/binary header, not DIFFICULTY=4
+  CHANGE Funding/coinbase fixtures: maturity 100, subsidy 5e9 base, not BLOCK_REWARD=50
+  KEEP Negative outputs (e.g. +100/-50 inflation) rejected by both mempool and chain
+  KEEP Zero-amount outputs rejected; amounts strictly positive
+  KEEP Regular txs with empty inputs rejected
+  KEEP Inscription payload >520 bytes rejected
+  KEEP Block timestamp > local now + 2h rejected
+  KEEP P2P length-prefix >4 MiB rejected before body read
+t-insc	keep-as-spec
+  CHANGE Commit raw 0–520 bytes in binary txid (dSHA256), not SHA-256 of a UTF-8 hex string
+  CHANGE Sighash preimage must be that same binary serialization
+  CHANGE Drop hex/0x/case as consensus; those tests are lab codec only
+  CHANGE Reject >520 at binary decode on every path (block, mempool, P2P); constructor today accepts oversized hex
+  CHANGE Indexer/scan is not consensus; prune later only if a committed hash remains
+  CHANGE Do not freeze st1/st2 prefixes in data as consensus
+  CHANGE Export frozen vectors inscription-max-520 and inscription-in-txid
+  KEEP Max inscription is 520 raw bytes inclusive; 521+ is invalid
+  KEEP Empty data means no inscription
+  KEEP data is committed in txid: same payload same id; different or empty-vs-nonempty differ
+  KEEP Signatures cover data; changing data invalidates the sig
+  KEEP txid excludes signatures and includes data
+  KEEP Size is consensus: reject oversized even if the wallet helper is bypassed
+t-mempool	rewrite
+  CHANGE Split policy admission from consensus validation; 0-fee/nonstandard txs remain valid in a block
+  CHANGE Demote MAX_TXS_PER_BLOCK=100 from chain consensus; cap is 1_000_000 serialized bytes
+  CHANGE Replace MAX_MEMPOOL_SIZE=1000 count-full reject with weight/byte cap, min relay feerate, feerate eviction
+  CHANGE Select/sort by feerate, not absolute fee
+  CHANGE Genesis coinbase unspendable; maturity 100; amounts in base units, not BLOCK_REWARD=50
+  CHANGE Replace JSON NEW_TRANSACTION+sleep tests with binary inv/tx; drop English-string asserts
+  CHANGE Enforce v1 consensus dust (546) in validation, not as a mempool-only check
+  CHANGE Kill the shared mempool==chain contract in validation.py / test_hardening
+  KEEP Admit only non-coinbase, consensus-valid spends (sig, owner, live UTXO, no overspend)
+  KEEP Reject duplicate txids
+  KEEP First-seen: two mempool txs cannot claim the same outpoint
+  KEEP Remove confirmed txs after a block is accepted
+  KEEP Revalidate against the new UTXO set after reorg; drop stale
+  KEEP Do not accept or relay consensus-invalid txs from peers
+t-mining	rewrite
+  CHANGE Replace meets_target(hex, leading_zeros) with unsigned 256-bit hash <= compact_to_target(nBits).
+  CHANGE Header must carry nBits; meet-check uses that field, not DIFFICULTY=4 / integer d=2.
+  CHANGE Drop hex-prefix oracles: 0000abcd@4 pass and 000fabcd@4 fail are not money rules.
+  CHANGE PoW digest is binary header (version||prev||merkle||time||nBits||nonce||extra), not UTF-8 SHA-256.
+  CHANGE Work is 2^256/(target+1); no MIN/MAX difficulty clamp in the meet predicate.
+  CHANGE Retarget is 2016×60s, timespan clamped [0.25×,4×] nBits — not ±1 hex zero every 20 blocks.
+  CHANGE Genesis stays PoW-exempt but is not exempt from binary header serialization.
+  CHANGE Add nBits decode/overflow/zero-target vectors; unmined reject must cite target miss, not 'leading zeros'.
+  KEEP Non-genesis mined blocks must satisfy the current target.
+  KEEP A hash that misses the target is invalid.
+  KEEP Genesis is exempt from the PoW meet-check.
+  KEEP Stored block hash must equal the recomputed header commitment.
+  KEEP Miner increments nonce (and extra-nonce) until the header meets target.
+  KEEP A successfully mined block must pass full chain validation.
+t-net	rewrite
+  CHANGE Ban GET_CHAIN/CHAIN; tests must not require a full-chain dump
+  CHANGE Replace one-shot JSON TCP with binary version/verack and persistent peers
+  CHANGE Headers must carry nBits/work; compare work before getdata/block
+  CHANGE Rewrite longer/equal-length sync tests to same-genesis most-work
+  CHANGE Do not use distinct-genesis pairs to assert non-replace
+  CHANGE NEW_BLOCK/NEW_TX become inv+getdata, not consensus objects themselves
+  CHANGE PING, NEW_TRANSACTION, GET_PEERS stay policy/liveness only
+  CHANGE Enforce network magic; lab JSON is not a mainnet encoding
+  KEEP Refuse different genesis / mixed networks
+  KEEP Validate PoW, linkage, and txs before adopting any peer block or chain
+  KEEP Invalid NEW_BLOCK must not mutate local tip
+  KEEP Valid connecting block may append
+  KEEP Catch-up when gossip does not connect (headers-first, not a dump)
+  KEEP Select by strictly more work, never by longer JSON
+t-net3	rewrite
+  CHANGE Replace one-shot JSON TCP + GET_CHAIN with persistent binary version/verack + getheaders/headers + getdata/block
+  CHANGE GET_HEADERS must use locators, stop-hash, and a batch cap — not dump the whole header list
+  CHANGE Headers must be binary work-authenticating fields (version, prev, merkle, time, nBits, nonce), not {index,hash,prev,timestamp}
+  CHANGE Reorg via header-tree cumulative work; drop full-chain JSON replace and length-based adopt
+  CHANGE Rate-limit on persistent sockets by message type; add max inbound slots + ban score (silent close is not enough)
+  CHANGE Rewrite test_full_sync_on_divergence so GET_CHAIN fallback is not the spec
+  CHANGE Stop treating one TCP connection as one message in the rate-limit test
+  CHANGE Ping/pong must multiplex on an already-handshaked socket
+  KEEP PING/PONG keepalive: echo nonce; unreachable returns false
+  KEEP Per-IP sliding-window rate limit: independent keys, expiry, excess dropped
+  KEEP Headers-first: compare headers before bodies; incremental if peer extends our tip
+  KEEP Reject different genesis (do not mix networks)
+  KEEP Peer book: add/list/remove; never add self; broadcast uses registered peers
+  KEEP Adopt only a valid, better-work chain — never raw length
+t-product	rewrite
+  CHANGE Encrypt-by-default on testnet/mainnet; confine plaintext to regtest
+  CHANGE Replace PBKDF2+XOR v2 with an audited keystore; do not freeze KDF_ITERATIONS=200000
+  CHANGE Operator binary is Rust gigachaind; demote Python gigachain-node to lab/oracle
+  CHANGE Explorer must read block/UTXO storage, not chain.json
+  CHANGE Require --network {mainnet,testnet,regtest}; refuse mixed data-dirs
+  CHANGE Do not take secrets on argv; prompt or env/file only
+  CHANGE Packaging tests must invoke real binaries, not grep pyproject/PROTOCOL.md
+  CHANGE Label Python node/explorer non-mainnet (LAUNCH gate 0)
+  KEEP Encrypted wallet files must never store private_key_hex
+  KEEP Wrong or empty password fails closed; no silent decrypt
+  KEEP Encrypt/decrypt round-trip restores the same key
+  KEEP Node and explorer remain separate installable commands
+  KEEP Live explorer fails if the data-dir has no chain
+  KEEP load_or_create is idempotent for the same password
+t-storage	rewrite
+  CHANGE Replace chain.json with block files + undo + header index + crash-safe UTXO (Gate 3)
+  CHANGE Bind the store to network magic + frozen genesis; refuse cross-network loads
+  CHANGE On open, check UTXO/undo/header consistency — not only validate_chain over a JSON array
+  CHANGE Encrypted wallet by default; refuse plaintext v1 on mainnet/testnet
+  CHANGE Binary block/header encoding; JSON is regtest-only
+  CHANGE Move/drop TestResourceCaps: MAX_TXS_PER_BLOCK is miner policy; consensus cap is 1_000_000 weight
+  CHANGE Add crash/power-loss and leftover-.tmp cases; success-path “no .tmp” is not enough
+  CHANGE Replay emission in base units (5e9, halvings) so load cannot accept prototype reward=50
+  KEEP Load never trusts disk: re-run consensus validation before accepting persisted blocks
+  KEEP Tampered or corrupt files fail closed (raise); never return a partial/invalid chain
+  KEEP Missing store returns absence/None — do not invent genesis
+  KEEP Atomic persist (temp + fsync + replace) so a crash cannot leave a half-written tip
+  KEEP Wallet reload must still sign; stored address must match the derived key; corrupt wallet raises
+  KEEP On deserialize, recompute hash/merkle/txid — do not accept file-supplied digests
+t-wallet	rewrite
+  CHANGE Drop UTF-8 `{txid}:{vout}|{addr}:{amt}|{data}` signing string
+  CHANGE Binary preimage: version, prevouts, sequences, script_pk, value, data, locktime
+  CHANGE txid/preimage = dSHA256 of those bytes, not SHA256(UTF-8)
+  CHANGE Per-input script_sig; stop cloning one hex sig onto every input
+  CHANGE libsecp256k1 + low-S DER; forbid Python ecdsa / random-k
+  CHANGE Bech32 HASH160 addresses; no 40-hex SHA256 or toy names
+  CHANGE Wallet tests must cover inscription `data` in the preimage
+  CHANGE Add frozen hex sign/verify vectors; tests never assert message bytes
+  KEEP Signatures never enter txid
+  KEEP Sig binds outpoints, recipients, and amounts; tamper fails verify
+  KEEP Wrong key fails; pubkey must hash to UTXO recipient
+  KEEP Missing or garbage signatures rejected
+  KEEP Coinbase stays unsigned
+  KEEP secp256k1 ECDSA DER + compressed pubkey
+t-workpriv	rewrite
+  CHANGE Split TestChainWork (consensus/conformance) from TestStealth (wallet)
+  CHANGE Replace 16**d work with 2^256/(target+1); drop hex-zero MIN/MAX clamps
+  CHANGE Remove length from compare_chains; tip-hash only on work tie
+  CHANGE Retarget fixtures: 2016/60s nBits, not interval=2 ±1 zero
+  CHANGE Replace GET_CHAIN dump reorg with headers-first work auth
+  CHANGE Do not freeze st1/tx.data markers or 40-char hex addresses
+  CHANGE Export only better-chain-is-more-work as a consensus vector
+  CHANGE Do not ship single-key v1 as money UX; dual-key/silent-payments later
+  KEEP Most-work valid chain beats a longer lower-work chain
+  KEEP Genesis and empty chain contribute 0 work
+  KEEP Equal work and same tip do not replace
+  KEEP Reorg/sync adopts only strictly more work
+  KEEP Stealth receive is wallet-only; consensus sees a normal spendable output
+  KEEP Non-recipient scan returns no hit
+t-helpers	rewrite
+  CHANGE Replace Wallet.generate, time.time, and live mine_block nonce hunt with seeded keys and frozen binary hex
+  CHANGE Maturity 5→100; do not mine 99 SHA-256 hex-zero blocks—regtest mock PoW or precomputed headers
+  CHANGE Amounts 50→5_000_000_000 base units; enforce dust 546; fees in base units
+  CHANGE Recipients like "bob"/"miner"/SHA256[:40] → bech32 HASH160; genesis coinbase unspendable
+  CHANGE UTF-8 signing string + Python ecdsa + one sig for all inputs → binary tx + libsecp256k1
+  CHANGE mine_empty: drop hex-zero difficulty, MAX_TXS=100, JSON 100kB; use nBits and 1MB weight
+  CHANGE Drop unused first-match wallet_coinbase_id; pin the funded (txid, vout)
+  CHANGE Fold local clones (test_chain.signed_spend, test_fees.signed_tx) into this builder family
+  KEEP Coinbase at H is spendable only at height >= H + maturity; mature pads tip to H+mat-1 so the next block can spend
+  KEEP Funded-chain shape: genesis, then one wallet coinbase, optional immature variant
+  KEEP Empty-block height advance for the maturity clock, not for value
+  KEEP Spend builder commits to inputs, outputs, and inscription data; signatures never enter txid
+  KEEP One shared spend/chain builder so consensus, fee, and inscription vectors stay identical
+t-conftest	drop
+  CHANGE Do not port sys.path insertion; Rust uses a test-support crate or tests/common
+  CHANGE Default integration tests to Network::Regtest (rg / 19444 / RGIG); refuse mainnet magics
+  CHANGE Regtest uses mock PoW only; never construct RandomX or mix networks
+  CHANGE Builders must use protocol constants: maturity 100, subsidy 5e9 base, dust 546
+  CHANGE Load conformance/vectors as the shared fixture source for both oracles
+  CHANGE Use MemoryStore or isolated temp dirs; chain.json is not a test backend
+  KEEP Python oracle may keep a tiny path hook so every test can import shared helpers
+  KEEP Centralize mine/mature/fund/sign builders; do not copy bootstrap into each test
+d-arch	rewrite
+  CHANGE Replace UTF-8 SHA-256 header hash with RandomX over a binary header.
+  CHANGE Replace hex-zero difficulty clamp 1–6 (10s, retarget 20) with nBits, 60s, 2016, work 2^256/(target+1), no max difficulty.
+  CHANGE Delete GET_CHAIN; headers-first IBD and incremental blocks only.
+  CHANGE Binary blocks + crash-safe UTXO; chain.json is regtest-only.
+  CHANGE Coinbase maturity 100; MAX_TXS_PER_BLOCK is miner policy, not consensus.
+  CHANGE Bech32 HASH160 (gc/tg/rg); hex SHA256(pubkey)[:40] does not ship.
+  CHANGE libsecp256k1 + encrypted wallet default; no Python ecdsa on testnet/mainnet.
+  CHANGE Chain pick is most work only; drop “longest chain” from the design table.
+  KEEP UTXO; strictly positive outputs; fees only via that block’s coinbase.
+  KEEP Same-block spends; signatures never enter txid.
+  KEEP Optional inscription data 0–520 bytes, committed, not executable.
+  KEEP Most-work chain selection (formula changes with target).
+  KEEP CPU-oriented mining; no general script VM in v1.
+  KEEP Privacy stays wallet-only; supply remains publicly summable.
+d-proto	rewrite
+  CHANGE Kill SHA-256 UTF-8 header hash and leading-hex-zero target; ship RandomX + nBits, no MIN/MAX clamp
+  CHANGE 60 s blocks, retarget 2016, work = 2^256/(target+1); length is not a selection key
+  CHANGE Subsidy 5e9 base, 21M cap, 33 halvings; genesis coinbase unspendable
+  CHANGE Coinbase maturity 100; bech32 HASH160 (gc/tg/rg); binary txs/blocks, not JSON
+  CHANGE libsecp256k1 only; MTP-11 timestamps; max block 1_000_000 B
+  CHANGE Forbid GET_CHAIN; headers-first binary P2P; no chain.json on testnet/mainnet
+  CHANGE MAX_TXS_PER_BLOCK=100 is miner policy, not consensus
+  CHANGE Do not freeze st1/st2 markers or hex SHA256(pubkey)[:40] addresses
+  KEEP UTXO spends; secp256k1 ECDSA; txid excludes signatures
+  KEEP Same-block spends; coinbase not spendable in its own block
+  KEEP Fees = inputs − outputs, claimed only in that block’s coinbase
+  KEEP Outputs amount > 0; optional inscription 0–520 B committed in txid
+  KEEP Most-work chain selection (formula changes); genesis exempt from PoW
+  KEEP Privacy/stealth stays wallet-only; not a consensus fingerprint
+d-road	rewrite
+  CHANGE Delete Phases 1–7 / 'v0.1 finished' as the progress meter; only LAUNCH.md Gates 0–7 count.
+  CHANGE No dual track: ROADMAP is a thin map onto those gates, not a second checklist.
+  CHANGE Checkmarks mean public gate evidence, never 'code exists' (scaffold/CI/draft constitution are not launch).
+  CHANGE Gate 1 = tagged rules: pin RandomX commit, initial nBits, binary encodings — not 'evaluate PoW'.
+  CHANGE Do not ship SHA-256 string PoW, hex-zero clamp, 10s blocks, or uncapped 50-coin subsidy.
+  CHANGE Headers-first IBD, crash-safe UTXO, libsecp256k1 are gates, not later polish.
+  CHANGE ≥90-day public testnet + matching emission explorer before any ticker.
+  CHANGE Review + tagged reproducible builds, then ceremony last (genesis published before time).
+  KEEP Python tree is oracle/lab, not the process that holds value.
+  KEEP UTXO signed spends, positive outputs, fees only via coinbase.
+  KEEP Same-block spends; inscription data ≤520B, non-executable.
+  KEEP Most-work chain selection (formula changes; length is not a key).
+  KEEP Stealth stays wallet-only; no rings/CAs in v1.
+  KEEP Local two-node pip/data-dir bar survives as oracle QA only.
+d-priv	rewrite
+  CHANGE Split the note into mainnet-allowed vs later; drop v0.x/educational framing as the product.
+  CHANGE Ban single-key stealth as a real-wallet path; dual-key view/spend only.
+  CHANGE Do not freeze st1/st2 as required on-chain fingerprints; markers stay a lab leak.
+  CHANGE Hard-forbid rings and confidential amounts in v1 consensus (not defer/sidechain).
+  CHANGE State wallet-only receive-privacy: consensus sees P2PKH; supply stays publicly summable.
+  CHANGE Mark silent-payments-style unmarked scanning as post-testnet research, not a launch gate.
+  CHANGE Stealth outputs must use v1 bech32 HASH160, not prototype SHA256[:40] hex.
+  CHANGE Any spend-capable stealth wallet on testnet/mainnet must use libsecp256k1, not Python ecdsa.
+  KEEP Privacy stays optional wallet tooling, never a consensus change.
+  KEEP Dual-key view/spend plus subaddresses (scan without spend authority).
+  KEEP Outputs remain ordinary UTXOs; amounts and fees stay transparent.
+  KEEP Inscriptions and transparent fees stay first-class.
+  KEEP Rings stay off the core chain.
+  KEEP Claim only best-effort receive unlinkability; no sender or amount privacy.
+d-threat	rewrite
+  CHANGE Recast §4/§6 around RandomX majority, rental/botnet, pools, selfish/withhold, exchange double-spend, header-verify DoS, mempool pin/flood, UTXO dust, nBits/timewarp, two-impl split
+  CHANGE Require header-batch caps, PoW-fail ban-score, one Cache/Dataset per process
+  CHANGE Domain-separate PoW (magic+salt); reject mock↔RandomX and testnet↔mainnet
+  CHANGE Freeze extra_nonce_root; add vectors for invalid nBits, merkle-dup, low-S/strict-DER
+  CHANGE Add mempool orphan/inv/ancestor caps and min-relay; keep 546-dust consensus
+  CHANGE Close timewarp with an explicit rule + Gate 5 vector (not “needs analysis”)
+  CHANGE Ban a second cheap SPV header hash; explorers/wallets trust only a full node
+  CHANGE Demote SHA-256 leftover / GET_CHAIN / Python ecdsa to a short must-not-ship appendix
+  KEEP Exact coinbase = subsidy(h)+fees; fees claimed once; amounts strictly positive
+  KEEP Most-work wins; length is not a selection key
+  KEEP Receive-privacy wallet-only; supply publicly summable; no confidential amounts
+  KEEP No GET_CHAIN dump; headers-first IBD; reorg by work
+  KEEP libsecp256k1 (or bound equiv) on public nets; Python ecdsa off the wire
+  KEEP Genesis coinbase unspendable; no premine; mining starts at height 1
+d-readme	rewrite
+  CHANGE Front Rust `gigachaind` + constitution; Python install/REPL is oracle, not the product.
+  CHANGE Do not publish lab constants (50, 4 hex zeros, maturity 5, MAX_TXS 100) as protocol defaults.
+  CHANGE Replace “demo” (plaintext wallet, seeded explorer) with lab/regtest.
+  CHANGE Stop calling plaintext wallets “v1”; that collides with protocol v1.
+  CHANGE Per Gate 0: say testnet until Gate 7, not a science-project “building toward.”
+  CHANGE Keep “no mainnet / do not buy-list-promote”; drop scaffold/demo as the product voice.
+  KEEP Honest no-mainnet + do-not-buy/list/promote until LAUNCH.md.
+  KEEP Track split: constitution=money, Python=oracle, Rust=reference node.
+  KEEP Tagline: UTXO PoW settlement, CPU-fair issuance, auditable supply.
+  KEEP SHA-256 in the Python tree is not the mainnet hash.
+  KEEP README already avoids the word “prototype”; do not add it.
+d-spec	drop
+  CHANGE Delete SPEC.md; do not keep a third spec entry point for operators.
+  CHANGE Retarget PROTOCOL.md/ROADMAP mentions so lab spec is PROTOCOL.md only.
+  CHANGE Money-facing entry stays docs/CONSTITUTION.md + docs/PROTOCOL_V1.md.
+  CHANGE Never restore Phase-1 unsigned/no-mining semantics on any named network.
+  KEEP UTXO settlement; same-block spends allowed.
+  KEEP txid excludes signatures.
+  KEEP Positive outputs; fee = inputs−outputs, claimed only in that block’s coinbase.
+  KEEP Optional inscription ≤520 bytes, committed in txid.
+  KEEP Most-work chain selection.
+  KEEP secp256k1 ECDSA spend of a pubkey-hash output.
+c-emission	rewrite
+  CHANGE Consensus unit is u64 base; freeze 1 GIGA = 100_000_000; never validate in display coins
+  CHANGE Drop 50 GIGA subsidy: 50×2_102_400×2 ≈ 210.24M, not 21M. Freeze INITIAL_SUBSIDY = 500_000_000 (5 GIGA)
+  CHANGE HALVING_INTERVAL = 2_100_000; subsidy(h) = INITIAL_SUBSIDY >> (h/interval); 0 if h==0 or era>=33
+  CHANGE Hard cap 21_000_000 GIGA; no tail emission in v1 (later explicit fork only)
+  CHANGE Genesis coinbase value 0 or provably unspendable; circulating starts at height 1
+  CHANGE Replace Python BLOCK_REWARD=50 (perpetual) with height-based subsidy() in the oracle
+  CHANGE Freeze a supply table (era, height, subsidy, cumulative) as a conformance vector; gettxoutsetinfo must match
+  CHANGE Reject u64 overflow on input sums and subsidy+fees
+  KEEP Coinbase value must equal subsidy(height)+fees exactly; overpay and underpay are invalid
+  KEEP Fees are sum(inputs)-sum(outputs) and may be claimed only in that block's single coinbase
+  KEEP Integer amounts only; outputs strictly positive
+  KEEP Height-unique coinbase dummy input (BIP34-shaped)
+  KEEP No premine, founder reward, or hidden allocation
+c-hash	keep-as-spec
+  CHANGE Freeze RandomX (pinned tevador C API) in constitution; drop “evaluation target”
+  CHANGE Same RandomX binary/flags on testnet+mainnet; unique salts; mock only on regtest
+  CHANGE Hash magic||116-byte header (u64 time + extra_nonce_root); drop UTF-8 SHA-256
+  CHANGE Replace Rust 80-byte Bitcoin header before any public net
+  CHANGE nBits work 2^256/(target+1); 2016@60s; timespan [0.25×,4×]; no min/max difficulty
+  CHANGE Epoch K from ancestor (2048/lag 64); never the block being mined
+  CHANGE Vendor RandomX; light verify default; no Python miner; no second SPV hash
+  CHANGE Pin initial nBits + extra-nonce encoding; rate-limit headers (~15ms light DoS)
+  KEEP Genesis (height 0) stays exempt from PoW
+  KEEP Most-work chain selection (shape; not length-first)
+  KEEP SHA-256 remains txid/merkle only, never the work function
+  KEEP Testnet uses the same work function as mainnet; mock only on regtest
+  KEEP CPU as intended miner; no SHA-256/Scrypt merge-mine
+  KEEP Nonce search until hash meets target (shape)
+c-target	keep-as-spec
+  CHANGE Replace hex-prefix meets_target/expected_difficulty with compact nBits and unsigned hash≤target.
+  CHANGE Work is 2^256/(target+1), not 16**N; header commits nBits.
+  CHANGE Retarget every 2016 at 60s; timespan clamp [0.25×,4×]; multiplicative, not ±1.
+  CHANGE Drop MIN_DIFFICULTY/MAX_DIFFICULTY; no hardness cap.
+  CHANGE Selection is work only; length is not a key; tip-hash last resort.
+  CHANGE Freeze initial nBits at ceremony for the first 2016 blocks (not a clamp).
+  CHANGE Reject nBits≠expected, target 0, overflow, or negative compact.
+  CHANGE Keep Python leading-zero path lab-only; ship nBits vectors on Rust/oracle.
+  KEEP Most-work chain selection shape
+  KEEP Genesis exempt from PoW
+  KEEP Retarget from measured window vs expected time
+  KEEP Per-block work summed as cumulative work
+  KEEP Non-genesis must meet the expected target for its height
+c-addr	rewrite
+  CHANGE Do not ship SHA256(compressed_pubkey)[:40] hex; it has no checksum or network tag
+  CHANGE Human addresses are bech32 (BIP-173) with HRP gc/tg/rg; decoder rejects any other HRP
+  CHANGE Freeze v1 as 5-bit version 0 + 20-byte HASH160(compressed_pubkey); do not treat payload as a prepended 0x00 byte
+  CHANGE Unknown versions are invalid to create or spend
+  CHANGE On-wire script_pk is that versioned program, not a 40-char hex string
+  CHANGE v1 version 0 is bech32; delete the bech32m hedge until a later version exists
+  CHANGE Conformance must map old hex wallets so they cannot be reused on testnet/mainnet
+  KEEP Compressed secp256k1 pubkey derives the receive hash deterministically
+  KEEP Spend still requires provided compressed pubkey to hash to the UTXO keyhash
+  KEEP Compressed 33-byte pubkeys only (02/03)
+  KEEP ga2/stealth encodings stay wallet-only; consensus sees ordinary P2PKH-equivalent outputs
+  KEEP Nodes refuse mixed networks (magic/port/HRP)
+c-tx	keep-as-spec
+  CHANGE Freeze wire in constitution: LE ints, canonical CompactSize counts/lengths, no trailing bytes (as tx.rs)
+  CHANGE script_pk = 20-byte HASH160 only; script_sig = strict low-S DER || 33-byte compressed pubkey
+  CHANGE ECDSA msg = txid = hash256(wire with every script_sig empty); no SIGHASH byte
+  CHANGE v1: version==1, sequence==0xffffffff, locktime==0 unless real rules are written first
+  CHANGE Coinbase outpoint 32×00||0xffffffff; first script_sig push = BIP34 height == block height; cap extra-nonce
+  CHANGE Reject 0-in/0-out, oversized scripts, amount overflow; prev_txid is internal 32B (not RPC-reversed)
+  CHANGE Python JSON/UTF-8 txid in block.py + serialization.py is lab-only, not a second consensus encoding
+  CHANGE Drop §6.4 prune-if-hash-remains for v1: raw data is inside the txid preimage
+  KEEP Binary UTXO tx (not JSON): version, vin, vout, data, locktime
+  KEEP Input = prev_txid(32)||vout||script_sig||sequence; output = value(u64)||script_pk
+  KEEP txid = hash256 of signing serialization; signatures never enter it
+  KEEP data 0–520 bytes, committed in txid and sighash; not executable
+  KEEP No script VM; P2PKH-equivalent only; same-block spends allowed
+  KEEP Positive outputs; consensus dust 546; fee = in-out to that block coinbase
+c-header	rewrite
+  CHANGE Drop UTF-8 `index:time:prev:nonce:merkle` and height-in-hash
+  CHANGE Do not freeze Bitcoin-identical 80 bytes (Rust HEADER_BYTES=80)
+  CHANGE Add extra_nonce_root (32B); 32-bit nonce is not enough at 60s
+  CHANGE timestamp is u64 LE (u32 overflows 2106; POW.md already says this)
+  CHANGE PoW input is magic||header (116B); RandomX, not SHA-256d
+  CHANGE nBits compact target in-header; no leading-hex-zero field
+  CHANGE Align codec/tests to constitution 116B before any tagged freeze
+  KEEP Header is the sole PoW preimage: prev hash, merkle over txs, time, nonce
+  KEEP Merkle: binary txids, odd last-duplicate
+  KEEP Genesis prev is 32 zero bytes; genesis is serialized, PoW-exempt
+  KEEP Fixed-width binary fields, not JSON or UTF-8 concat
+  KEEP version + compact nBits belong on the header, not a toy difficulty N
+c-merkle	rewrite
+  CHANGE Coinbase script (BIP34 height + extra-nonce) must enter the txid preimage; excluding all script_sigs makes same-payout coinbases collide
+  CHANGE Freeze exact txid bytes: version, CompactSize counts, empty script_sig for spends, sequence, outs, data, locktime
+  CHANGE Reject CVE-2012-2459 mutated trees; reject duplicate txids in a block
+  CHANGE Merkle is hash256(left||right) on raw 32-byte digests; empty tree is never a valid block
+  CHANGE No consensus SHA-256 midstate; extra-nonce is committed via coinbase-in-txid and/or extra_nonce_root
+  CHANGE No witness/wtxid/witness-merkle in v1; later witness is a hard fork; do not reserve marker/flag bytes
+  CHANGE Freeze digest/display byte order (do not silently Bitcoin-reverse unless specified)
+  KEEP Regular-tx txid excludes signatures (no third-party malleability)
+  KEEP Inscription data (0–520 B) is committed in txid
+  KEEP Merkle is over txids with Bitcoin-style odd-duplicate-last pairing
+  KEEP hash256 of binary leaves, never UTF-8 hex concat
+  KEEP Exactly one coinbase, first in the block; coinbases unique per height
+  KEEP One leaf merkle root is the txid itself
+c-sig	rewrite
+  CHANGE Freeze preimage as unsigned binary wire (empty script_sigs); msg32 = hash256(preimage); drop UTF-8 _tx_signing_message
+  CHANGE Ban Python ecdsa on testnet/mainnet verify and as the DER-acceptance oracle
+  CHANGE Require strict DER + low-S only; reject high-S, lax DER, extra bytes, compact/recoverable sigs
+  CHANGE Freeze script_sig as 33-byte compressed pubkey + that DER; reject uncompressed/hybrid
+  CHANGE No sighash types in v1 (or require a single 0x01 suffix); do not treat one copied sig as consensus
+  CHANGE Verify spends in the Rust consensus crate, not only wallet.py
+  CHANGE Replace conformance vectors with hex preimage, msg32, DER, pubkey; add reject-high-S / lax-DER / uncompressed
+  CHANGE Production sign must be RFC 6979 via libsecp256k1; random-k Wallet.sign() does not ship
+  KEEP secp256k1 ECDSA DER (not Schnorr) via libsecp256k1 or a formally bound equivalent
+  KEEP Signatures never enter txid
+  KEEP Inscription data committed in preimage and txid
+  KEEP Each input: compressed pubkey hashes to the spent keyhash
+  KEEP Coinbase remains unsigned
+  KEEP Per-input (pubkey, sig) over one whole-tx preimage; no script VM
+c-coinbase	rewrite
+  CHANGE Rewrite §6.3: lock dummy prevout and require height in txid-committed bytes, not only excluded script_sig
+  CHANGE If BIP34 lives in coinbase script_sig, that script is not a signature — include it in txid
+  CHANGE Require decoded height == block height, minimally encoded (reject OP_N / non-minimal scriptnum)
+  CHANGE Consensus COINBASE_MATURITY=100 (prototype 5 does not ship); spend iff spend_height >= h+100
+  CHANGE Genesis (h=0) coinbase permanently unspendable, not merely immature
+  CHANGE Reject any tx whose txid already exists in the UTXO set (BIP30-equivalent)
+  CHANGE Do not ship Rust vout=0xffffffff or Python vout=height until the wire and txid preimage are the same spec
+  CHANGE Define coinbase tail / extra-nonce so miner grind is committed (header extra_nonce_root and/or txid-committed bytes)
+  KEEP Exactly one coinbase, first in the block, unsigned dummy prev (32-zero txid)
+  KEEP Height committed in the txid preimage so same payout at different heights cannot collide
+  KEEP Coinbase value equals subsidy(height)+fees exactly (sum of outputs)
+  KEEP Coinbase outputs immature until create_height+maturity; never spendable in their own block
+  KEEP Same-block spends of non-coinbase txs remain allowed
+  KEEP UTXO stores is_coinbase plus create height for the maturity check
+c-script	keep-as-spec
+  CHANGE Replace SHA256(pubkey)[:40] hex with bech32 HASH160; script_pk is exactly those 20 bytes, not a Bitcoin script
+  CHANGE Verify with libsecp256k1 only; reject uncompressed keys; require strict DER and low-S
+  CHANGE Freeze script_sig as one DER sig plus 33-byte compressed pubkey; reject any other bytes or opcodes
+  CHANGE Sighash is hash256 of the unsigned binary tx; no SIGHASH flags in v1
+  CHANGE Genesis burn is consensus: height-0 coinbase never enters the UTXO set — not a second unspendable script type
+  CHANGE Define locktime/sequence (inert or MTP/height); they must not be VM hooks
+  CHANGE Drop the §8 bech32m/witness-program hedge; v1 is version 0 + 20-byte keyhash only
+  CHANGE Consensus length caps: script_pk == 20; script_sig bounded to one DER + 33-byte key
+  KEEP No interpreter: a spend is compressed secp256k1 pubkey + ECDSA DER only
+  KEEP Pubkey must derive to the UTXO recipient; missing/invalid key or sig fails
+  KEEP Inscription data is size-capped and inert, never executed
+  KEEP Coinbase is unsigned and is not a regular spend path
+  KEEP Same-block spends allowed; apply in block order; coinbase not spendable in its own block
+  KEEP Signatures excluded from txid; sig covers inputs, outputs, and data
+c-insc	rewrite
+  CHANGE Strike CONSTITUTION §6.4 prune-if-hash-remains: payload is consensus-critical in the unsigned tx; pruned nodes drop whole blocks, never strip data from retained txs
+  CHANGE Make exclusivity consensus: only data may carry arbitrary bytes; script_pk is the 20-byte P2PKH program; script_sig is compressed pubkey + DER only
+  CHANGE Encode data as binary CompactSize+bytes on the wire; lab hex is not consensus
+  CHANGE Count data toward the 1_000_000-byte block cap (already in serialization; write it in §6.4)
+  CHANGE One data field per tx including coinbase; same 520-byte cap; no per-output inscriptions
+  CHANGE data is untyped; do not freeze st1/st2 or any prefix in consensus
+  CHANGE Indexer and payload serving are non-consensus; reference node stores full block bytes
+  KEEP Optional per-tx data field; empty bytes = no inscription
+  KEEP Consensus cap of 520 raw payload bytes (not hex length)
+  KEEP data committed in txid and sighash; signatures cover it
+  KEEP Not a token, not executable, no effect on UTXO or value rules
+  KEEP No OP_RETURN and no script-VM data outputs
+c-stealth-bound	keep-as-spec
+  CHANGE Do not ship st1/st2 as the mainnet receive protocol or as reserved inscription prefixes
+  CHANGE Stop writing stealth metadata into tx.data (inscription collision, fingerprint, on-chain subindex leak)
+  CHANGE One-time outputs must be HASH160/bech32 P2PKH, not lab SHA256(pubkey)[:40] hex
+  CHANGE Replace ga2 hex blobs with a versioned off-chain encoding that cannot be confused with gc1 addresses
+  CHANGE Money-layer wallet ECDH/scan must use libsecp256k1, not Python ecdsa
+  CHANGE Do not default to v1 single-key (one compromise loses view and spend)
+  CHANGE Nodes, mempool, and inscription indexers must treat data as opaque bytes — no stealth special-case
+  CHANGE Persist view/spend keys in the encrypted wallet, not plaintext StealthKeys dicts
+  KEEP Receive-privacy is wallet-only; consensus sees ordinary P2PKH-equivalent outputs and spends
+  KEEP View key detects incoming payments; spend key alone can sign; view leak is history not inflation
+  KEEP A spend is valid iff the P2PKH-equivalent rule holds, whether or not the wallet used stealth
+  KEEP st1/st2 markers are not required and must never become a frozen fingerprint
+  KEEP Rings and confidential amounts stay out of v1 so a stranger can still sum supply
+  KEEP Dual-key + subaddresses remain wallet research: one view key, unlinkable receive points
+c-p2p	rewrite
+  CHANGE Delete GET_CHAIN/CHAIN; serving or adopting a full-chain blob is ban-worthy
+  CHANGE Persistent binary sessions; version/verack (proto ver, services, nonce, height, UA) before any other command
+  CHANGE Network magic on every frame; refuse mixed networks
+  CHANGE getheaders via locator+stop with a hard batch cap — dump-all-headers is also a dump
+  CHANGE Replace GET_BLOCKS range dumps and NEW_BLOCK/NEW_TX push with inv/getdata/block/tx
+  CHANGE Reorg by header work then incremental getdata; never replace-from-array
+  CHANGE Checksummed frames (magic||cmd||len||checksum||payload); unknown cmd disconnects
+  CHANGE Ban score, inbound slots, feelers, multi-operator seeds (Gate 4)
+  KEEP 4-byte length prefix and hard 4 MiB payload cap
+  KEEP Headers-first tip check before requesting bodies
+  KEEP Incremental download when a peer extends our tip
+  KEEP Reject a different genesis (do not mix networks)
+  KEEP Per-IP inbound rate limits
+  KEEP Adopt a peer chain only on more cumulative work
+c-ibd	rewrite
+  CHANGE Delete GET_CHAIN/CHAIN and GET_BLOCKS-to-tip JSON; no full-chain fallback on fork or header-fetch fail
+  CHANGE Binary locator getheaders/headers with stop hash; cap ~2000 headers/msg; never dump the whole header list
+  CHANGE Headers must be full consensus headers (nBits, nonce, merkle) so PoW/work is verified before any body
+  CHANGE After the most-work header chain, fetch bodies via inv/getdata in bounded batches
+  CHANGE Reorg by walking headers to the fork then getdata; never replace the local chain from a peer blob
+  CHANGE Select by header-chain work, never length or a longer JSON array
+  CHANGE Rate-limit/ban headers that fail PoW; stall-timeout withheld bodies; one RandomX cache per process
+  CHANGE Persistent version/verack sessions; JSON one-shot TCP does not ship
+  KEEP Headers before bodies; never start IBD with a full block list
+  KEEP Reject a peer whose genesis hash does not match
+  KEEP If peer headers continue the local tip, fetch only new blocks
+  KEEP Adopt or reorg only when the peer has more cumulative work
+  KEEP 4 MiB framed-message cap
+  KEEP Per-IP inbound rate limits
+c-work	rewrite
+  CHANGE Equal work: keep first-seen; drop length and tip-hash as reorg keys (CONSTITUTION §4 last-resort hash is a grind)
+  CHANGE Define work as floor(2**256/(target+1)); reject nBits with target 0, negative, or overflow
+  CHANGE Freeze initial nBits and a powLimit (max target); header nBits must be the unique canonical scheduled compact
+  CHANGE Use chainwork wider than 256 bits, or a powLimit that makes 256-bit addition safe for the emission horizon
+  CHANGE Delete 16**N, MIN/MAX hex zeros, and the ±1 stepper from every mainnet/testnet path
+  CHANGE Conformance: work_from_target fixtures, same-nBits first-seen, shorter-higher-work reorg
+  KEEP Most cumulative work is the only chain-selection key (not length)
+  KEEP Genesis contributes 0 work; every height>=1 adds one block's work
+  KEEP Shorter high-work chain must beat a longer low-work chain
+  KEEP Work is a function of the required target, not the realized hash
+  KEEP Strictly more work is the only reason to replace a tip / adopt a peer
+c-policy	rewrite
+  CHANGE Add a constitution Policy section: relay/mempool/miner rules are not consensus; retuning them is not a hard fork.
+  CHANGE Min relay/mempool feerate is policy (sat/vB). Zero-fee stays consensus-valid; CLI default fee 0 and always-accept-zero-fee relay do not ship.
+  CHANGE Define RBF using existing nSequence (opt-in or full-RBF). First-seen conflict reject in mempool.py does not ship as the only rule.
+  CHANGE Specify or NOP-freeze nSequence and locktime at consensus; they are on the v1 wire but have no meaning today.
+  CHANGE Mempool cap by serialized bytes/weight with feerate eviction; reject-when-full at MAX_MEMPOOL_SIZE=1000 does not ship.
+  CHANGE Miner/mempool rank by feerate, not absolute fee; inscription-sized cheap txs must not crowd small high-rate txs.
+  CHANGE Keep dust=546 as v1 consensus; drop the 'maybe later policy' hedge. Policy may require a higher floor.
+  CHANGE Do not share validate_regular_transaction as the only mempool gate; standardness may be stricter than block validity.
+  KEEP fee = sum(in)-sum(out), claimed only in that block's coinbase, exact
+  KEEP Zero-fee transactions remain consensus-valid
+  KEEP No coinbase in the mempool; revalidate and drop after reorg
+  KEEP Conflict detection on claimed inputs (replacement is extra, not instead)
+  KEEP Same-block spends remain consensus; MAX_TXS_PER_BLOCK stays miner/mempool policy
+c-disk	rewrite
+  CHANGE Freeze header bytes: extra_nonce_root required; resolve timestamp u32 vs POW.md u64; drop the 80-byte Bitcoin header.
+  CHANGE Binary block files + per-block undo; refuse chain.json on testnet/mainnet.
+  CHANGE Header index: hash → height, nBits, cumulative work, file offset; tip = most work.
+  CHANGE UTXO KV: key txid||vout; value amount, script_pk, height, coinbase; commit atomically with undo+tip.
+  CHANGE Undo must restore spent coins exactly so reorg cannot mint or lose.
+  CHANGE Incremental apply; no genesis UTXO replay on every start.
+  CHANGE Wallet encrypted by default; peers/banlist off chainstate.
+  CHANGE Replace MemoryStore stub before testnet.
+  KEEP Apply txs in block order; same-block spends ok; coinbase not spendable in its own block.
+  KEEP Each UTXO carries height + is_coinbase for maturity.
+  KEEP Never trust disk hashes; reject corrupt/invalid stored data.
+  KEEP Durable writes must not leave a torn tip (lab: tmp+fsync+replace).
+  KEEP chain.json / full-chain JSON is lab-only.
+  KEEP v1 stores inscription payloads; prune only if a committed hash remains.
+c-seeds	rewrite
+  CHANGE Replace peers.json + GET_PEERS with binary addr/getaddr + crash-safe peers.dat (tried/new, timestamps, services)
+  CHANGE Network-separated DNS seeds + compiled-in fixed seeds; refuse mainnet/testnet/regtest mix
+  CHANGE ≥2 independent seed operators before Gate 4; no single-person DNS zone or VPS list
+  CHANGE Address manager persists learned addrs; seeds are first-contact only
+  CHANGE Eclipse: feelers, inbound slots, IP-group diversity; never trust seed replies
+  CHANGE Do not gossip or persist RFC1918/localhost on mainnet
+  CHANGE Drop one-shot JSON NEW_BLOCK.sender as the discovery path
+  CHANGE Persist banlist beside peers.dat
+  KEEP In-memory peer book with add/list/remove; never add self
+  KEEP Per-IP inbound rate limits
+  KEEP Manual --peers/add_peer for operators and regtest
+  KEEP Reject different-genesis (and later different-network) peers
+  KEEP Seeds/peers are untrusted; authenticate work, not people
+  KEEP DHT is not a v1 launch path
+c-forks	rewrite
+  CHANGE Consensus: v1 header.version == 1 exactly; reject all other values.
+  CHANGE Consensus: v1 tx.version == 1 exactly.
+  CHANGE §14: no BIP9/BIP8/miner-signaled activation in v1; version bits are not a vote.
+  CHANGE Later rules: version-bumped constitution + published height lock; both impls ship before that height.
+  CHANGE Emergency inflation/theft fix: still a version-bumped height lock, never a miner vote.
+  CHANGE Unused version bits must be zero so later bit use is a hard fork.
+  CHANGE Freeze header layout now (extra_nonce_root vs 80-byte); changing it later is a fork.
+  CHANGE P2P version/verack is handshake only and cannot change money rules.
+  KEEP Post-activation constitution change is a hard fork.
+  KEEP Money-rule edits require a version-bumped constitution, not a silent flag day.
+  KEEP No silent parameter changes (e.g. tail emission is an explicit later fork).
+  KEEP Networks refuse to mix (magic, genesis, HRP, ports).
+  KEEP P2P version/verack remains required.
+  KEEP Impl disagreement is stop-the-line, not an activation signal.
+c-genesis	rewrite
+  CHANGE Ship one frozen mainnet genesis (time, nBits, hash, coinbase); never call new_genesis(wallet/host) or time.time() on start
+  CHANGE Height-0 coinbase must be 0-value and provably unspendable; subsidy starts at height 1
+  CHANGE Commit a published human-readable ceremony string in genesis
+  CHANGE Publish string, timestamp, and unspendable coinbase before that time (Gate 7)
+  CHANGE Distinct announced testnet genesis; never promote a stealth-premined chain
+  CHANGE Validation must require height-0 subsidy 0; drop BLOCK_REWARD-to-wallet genesis check
+  CHANGE Multiple independent operators ready at height 1
+  KEEP Height 0, previous_hash 64 zeros, single coinbase encoding height
+  KEEP Genesis exempt from PoW only; hash/merkle still recomputed
+  KEEP Reject peers whose genesis hash differs
+  KEEP Genesis contributes 0 work; mining/subsidy identity starts after it
+  KEEP One unique genesis is the network discriminator
+r-randomx	keep-as-spec
+  CHANGE Vendor pinned tevador RandomX v1 (PROGRAM_SIZE 256) in crates/randomx via cmake/build.rs; thin FFI hash_light/hash_fast; no Rust VM, no crates.io-as-spec.
+  CHANGE Replace 80-byte Rust header with POW.md 116-byte layout (u64 time + extra_nonce_root) and freeze extra-nonce encoding.
+  CHANGE Fix K(height): floor((h-64)/2048)*2048; genesis-domain seed for h<64; never RandomX(genesis).
+  CHANGE Split block_id=hash256(header) from pow_hash=RandomX(K, magic||header); prev_hash and K use block_id.
+  CHANGE Salt is compile-time: two RandomX artifacts or one salt+network in K; refuse mixed networks.
+  CHANGE Default verify=light; miner=fast, one VM/thread; header rate-limit/ban; one Cache/Dataset per process.
+  CHANGE conformance/pow vectors from C lib; CI linux x86-64+aarch64; Python must not re-derive hashes.
+  CHANGE Pin tevador git hash and initial nBits in the constitution before testnet.
+  KEEP RandomX as work; SHA-256 only for txid/merkle and regtest mock.
+  KEEP Light and fast modes must produce identical 32-byte output.
+  KEEP No second cheap SPV header hash; light mode is 256 MiB verify, not a phone client.
+  KEEP nBits work 2^256/(target+1); most-work wins; length is not a key.
+  KEEP Testnet uses the same function as mainnet; regtest is mock-only.
+  KEEP Vendor C API only; unique network domain; no merge-mine; do not call it ASIC-proof.
+r-argon2	drop
+  CHANGE Do not ship Argon2id as header PoW: verify==mine, no light mode
+  CHANGE Implement RandomX (pinned tevador C API): fast 2080MiB mine, light 256MiB verify
+  CHANGE Keep RandomX internal Argon2d Cache only; unique RANDOMX_ARGON_SALT per network
+  CHANGE Replace UTF-8 SHA-256 + hex-zero clamp with 116-byte header + nBits
+  CHANGE Do not implement Argon2/RandomX in Python; C-generated conformance vectors
+  CHANGE Cap headers batches and ban failed PoW; one Cache/Dataset per process
+  CHANGE No second cheap SPV hash; no custom RandomX knobs except salt
+  CHANGE Freeze extra_nonce_root + magic-prefixed H (header.rs is still 80 bytes)
+  KEEP CPU-first miner: general-purpose computers, not ASIC/GPU as the design point
+  KEEP Genesis exempt from PoW; every height>=1 header must meet work
+  KEEP SHA-256 stays for txid/merkle only, never as the work function
+  KEEP Most-work chain selection shape (formula becomes 2^256/(target+1))
+  KEEP Python SHA-256 hex-zero miner remains lab oracle only
+  KEEP Wallet KDF (PBKDF2 today) is not consensus PoW
+r-equihash	drop
+  CHANGE Do not ship Equihash (any n,k) as mainnet or testnet work
+  CHANGE Do not add Equihash solution/indices to the binary header
+  CHANGE At constitution freeze, put Equihash in the §13 reject set, not only SHA-256/Scrypt merge-mine
+  CHANGE Do not treat cheap-verify as satisfying §5 if the intended device is GPU or Equihash ASIC
+  CHANGE Keep RandomX as the only public-network header function
+  KEEP CPU-first mining: general-purpose computer is the intended miner
+  KEEP SHA-256 string hash stays lab-only; replacement must be CPU-hard, not GPU/ASIC-captured
+  KEEP Cumulative work selection; no max-difficulty laptop clamp
+  KEEP Testnet uses the same work family as mainnet; cheap PoW only on regtest
+  KEEP No merge-mine onto existing ASIC/rental networks
+r-sha256	drop
+  CHANGE Do not ship SHA-256 as header work; freeze RandomX (Gate 1 already chose it).
+  CHANGE Replace UTF-8 string hash with magic-prefixed binary header + extra_nonce_root.
+  CHANGE Ship nBits / work=2^256/(target+1); drop MIN/MAX_DIFFICULTY and leading-hex-zero targets.
+  CHANGE Domain-separate work (network magic + RandomX salt) so BTC merge-mine is not a valid share.
+  CHANGE Testnet must run the same work function as mainnet; mock SHA-256 only on regtest.
+  CHANGE Reject mixed PoW (regtest node refuses RandomX; testnet/mainnet refuse mock SHA-256).
+  CHANGE Do not launch while compute_block_hash/miner.py SHA-256 loop is the public miner.
+  KEEP SHA-256 remains the txid/merkle hash (double-SHA-256 of binary encodings).
+  KEEP Signatures stay out of the txid preimage.
+  KEEP Cumulative-work chain selection (formula changes with nBits).
+  KEEP UTXO, positive outputs, fees claimed only in that block’s coinbase.
+  KEEP Same-block spends; coinbase not spendable in its own block.
+  KEEP CPU-intended miner as the constitutional winner (not a laptop clamp).
+r-rust-btc	keep-as-spec
+  CHANGE Do not add rust-bitcoin or bitcoinconsensus on the consensus path (wrong tx/header/script/sighash).
+  CHANGE Drop secp256k1 `hashes` so bitcoin_hashes/bitcoin-io stay out of the lockfile; never import those types.
+  CHANGE Freeze Gigachain ECDSA policy (compressed-only, strict DER, low-S) — do not inherit SCRIPT_VERIFY_* flags.
+  CHANGE Ship constitution header (extra_nonce_root; timestamp width); current 80-byte Bitcoin header must not activate.
+  CHANGE Add owned nBits/GetCompact vectors (overflow, sign bit, exp>32); no rust-bitcoin CompactTarget at runtime.
+  CHANGE Document merkle duplicate-last as an explicit Gigachain rule (CVE-2012-2459), not an accidental Bitcoin copy.
+  CHANGE Addresses via standalone bech32 + HASH160; never rust-bitcoin Address/Network.
+  CHANGE txid/sighash = unsigned Gigachain bytes including `data`; never Bitcoin sighash types.
+  KEEP Clean-room Gigachain types: binary tx with 0–520B data, no script VM.
+  KEEP libsecp256k1 via rust-secp256k1 (Python ecdsa stays oracle-only).
+  KEEP Distinct magics/HRPs/ports (GIGA/gc, not Bitcoin).
+  KEEP Owned Bitcoin-shaped nBits/work/retarget with no pow-limit.
+  KEEP UTXO P2PKH-equivalent, same-block spends, exact coinbase fees.
+r-btccore	keep-as-spec
+  CHANGE Do not fork Bitcoin Core; operators run node/ (Rust), not bitcoind
+  CHANGE Replace 80-byte Bitcoin header scaffold with 116-byte header (u64 time + extra_nonce_root)
+  CHANGE Wire RandomX via pinned tevador C API; never SHA-256d CheckProofOfWork
+  CHANGE Do not adopt Bitcoin tx identity (scriptSig-in-txid, SegWit, script VM)
+  CHANGE Crash-safe UTXO+headers+undo; chain.json is not a money backend
+  CHANGE Binary headers-first P2P; GET_CHAIN remains forbidden
+  CHANGE No powLimit / leading-hex-zero clamp; 60s and 2_102_400 emission
+  CHANGE Gate 2 stays Rust daemon + Python oracle + conformance, not Core+Python
+  KEEP UTXO model with ECDSA secp256k1 spends
+  KEEP Same-block spends; coinbase not spendable in its own block
+  KEEP Fees only in that block's coinbase; amounts strictly positive
+  KEEP Inscription data 0-520 bytes committed in txid
+  KEEP txid excludes signatures
+  KEEP Most-work chain selection (formula changes with nBits)
+r-secp	keep-as-spec
+  CHANGE Never add k256 (or any unbound impl) on verify/sign/ECDH paths
+  CHANGE Reject high-S as consensus; from_der currently accepts it
+  CHANGE Reject uncompressed/hybrid keys; require 33-byte 02/03 only
+  CHANGE Use enabled global-context; stop allocating a context per call
+  CHANGE Pin secp256k1-sys and record the vendored libsecp256k1 C commit
+  CHANGE Move Python oracle/vectors off ecdsa onto coincurve (same C lib)
+  CHANGE Add vectors: high-S, lax DER, uncompressed pubkey
+  CHANGE Stealth ECDH must use libsecp256k1, not Python ecdsa/k256
+  KEEP ECDSA secp256k1 + strict DER; signatures excluded from txid
+  KEEP Compressed pubkey + HASH160 P2PKH-equivalent spend
+  KEEP rust-secp256k1/secp256k1-sys as the node lib (actual C libsecp256k1)
+  KEEP Constitution/Gate 3: libsecp256k1 or formally bound equivalent only
+  KEEP Pure-Python ecdsa lab-only; never on testnet/mainnet wire
+  KEEP reject-bad-sig accept/reject invariant
+r-db	keep-as-spec
+  CHANGE Pin redb as the Rust chainstate backend; forbid sled; RocksDB only if scale is measured
+  CHANGE One Immediate/fsync txn per accepted block: UTXO delta + tip + undo atomically
+  CHANGE Block files + undo (or equivalent); no chain.json on testnet/mainnet
+  CHANGE Recover last committed tip only; a torn apply is inflation/theft
+  CHANGE Do not gossip or select a tip until that durable commit returns
+  CHANGE Reorg applies undo in reverse in one durable txn
+  CHANGE Gate 3: kill-9/power-loss tests plus gettxoutsetinfo match
+  CHANGE Header index + UTXO rebuild-from-blocks; peers/banlist/wallet stored separately
+  KEEP UTXO model with same-block apply order; coinbase not spendable in its own block
+  KEEP UTXO records height + is_coinbase for maturity
+  KEEP Replay-from-blocks remains the integrity oracle / last-resort rebuild
+  KEEP Durable write intent (fsync before publish); never advertise a half-written tip
+  KEEP chain.json + full re-validate is lab/regtest only
+  KEEP gettxoutsetinfo must sum the live UTXO set against emission
+r-ibd-btc	rewrite
+  CHANGE Delete GET_CHAIN and one-shot JSON; persistent binary version/verack, locator getheaders, inv/getdata
+  CHANGE Headers must be full consensus objects (nBits, nonce, merkle, extra_nonce_root) so work is checked before any body
+  CHANGE Freeze 116-byte POW.md header; do not ship the 80-byte Rust codec
+  CHANGE Locator getheaders with ~2000-header batches; never dump the whole list
+  CHANGE Header tree first; pick most-work tip; parallel multi-peer getdata of bodies only
+  CHANGE Reorg via fork-point + undo; crash-safe header index separate from blocks
+  CHANGE RandomX IBD: light-verify, rate-limit before hash, ban failed PoW, one Cache/Dataset per process
+  CHANGE Ship nMinimumChainWork and/or header pre-sync so one peer cannot park IBD on a valid minority fork
+  KEEP Reject foreign genesis / mixed magic
+  KEEP Incremental append only when a peer extends our validated tip
+  KEEP Most-work selection shape (length is not a key)
+  KEEP Per-IP rate limits + 4 MiB message cap
+  KEEP Verify every header except genesis
+  KEEP Authenticate work, not peers (cleartext TCP ok)
+r-eclipse	rewrite
+  CHANGE Replace one-shot TCP with persistent slots; inbound must never evict reserved outbound
+  CHANGE Freeze slot table: ~8 full outbound + 2 block-relay-only + 1 feeler + ~117 inbound; max 1 inbound/IP
+  CHANGE Persist ≥2 outbound anchors across restart; reconnect to them before new/seeds
+  CHANGE Require /16 or asmap netgroup diversity on outbound pick and inbound eviction
+  CHANGE Feelers are extra, short-lived, and the only path new addrs enter tried
+  CHANGE Ban score with disconnect/ban thresholds; persist banlist
+  CHANGE Do not auto-add gossip senders to the durable peer book
+  CHANGE Drop GET_CHAIN; headers-first work compare only
+  KEEP Per-IP inbound rate limits and 4 MiB message cap
+  KEEP Peers untrusted; authenticate chain work, not identity
+  KEEP Reject different genesis; reorg only by more work
+  KEEP Multi-operator DNS + hardcoded seeds (not single-operator)
+  KEEP Persist peers + banlist on disk
+  KEEP Cleartext TCP accepted residual for v1
+r-btc-emit	rewrite
+  CHANGE Cut initial subsidy 10× to 5 GIGA (500_000_000 base); 50 GIGA @ 60s yields ~210.24M, not 21M.
+  CHANGE Set HALVING_INTERVAL=2_100_000 (10× Bitcoin 210k), not 2_102_400 (4×365d; overshoots 21M).
+  CHANGE Consensus formula: subsidy(h)=(5*COIN)>>(h/HALVING_INTERVAL) in base units; never shift the integer 50.
+  CHANGE h=0 pays 0; freeze MAX_MONEY as the integer sum (21M minus unissued genesis minus floor dust).
+  CHANGE Coinbase must equal subsidy(h)+fees exactly in base units; reject prototype display-50.
+  CHANGE Add vectors: era edges, last nonzero era, post-zero=0, total-sum, no u64 wrap.
+  CHANGE Python v1 oracle must implement subsidy(h); lab BLOCK_REWARD=50/10s stays non-consensus.
+  CHANGE Rewrite CONSTITUTION/EMISSION 50 GIGA+2_102_400=21M (false); eras-to-zero is 29, not 33.
+  KEEP Hard cap + ~4-year halvings; no tail emission in v1.
+  KEEP 1 GIGA=100_000_000 base; supply publicly summable.
+  KEEP No premine; genesis coinbase unspendable.
+  KEEP Coinbase=subsidy+fees exactly; fees never inflate.
+  KEEP Integer right-shift subsidy, then zero.
+  KEEP 60-second target spacing (the clock to scale).
+r-xmr-tail	keep-as-spec
+  CHANGE Reconcile 21M vs math: 50 GIGA × 2_102_400 × ~2 ≈ 210.24M, not 21M. Publish the real cap or cut subsidy/interval.
+  CHANGE Replace prototype perpetual BLOCK_REWARD=50 with subsidy(h)=INITIAL>>era, 0 after 33.
+  CHANGE First-era coinbase in base units (5e9 if 50 GIGA stays), never display-unit 50.
+  CHANGE Genesis coinbase unspendable; issuance starts at height 1.
+  CHANGE Coinbase == subsidy(h)+fees exactly; no v1 tail constant.
+  CHANGE gettxoutsetinfo must match the corrected schedule; fees add no supply.
+  CHANGE Halving interval uses the 60s clock, not the 10s lab retarget.
+  KEEP Fees = sum(in)-sum(out), claimed only in that block's coinbase
+  KEEP Exact coinbase; overpay/underpay invalid
+  KEEP Strictly positive outputs (no sign-error inflation)
+  KEEP Single coinbase per block
+  KEEP Public UTXO supply sum; no hidden-amount consensus
+r-doge-inf	keep-as-spec
+  CHANGE Drop flat BLOCK_REWARD=50 forever (proto is unlimited, ~157M/yr at 10s)
+  CHANGE Ship subsidy(h)=50 GIGA>>(h/2102400) in 1e8 base units
+  CHANGE Floor to 0 after 33 halvings; 21M GIGA cap; no DOGE tail
+  CHANGE Genesis h=0 coinbase unspendable; mining starts at 1
+  CHANGE 60s target so eras are ~4y (do not use proto 10s clock)
+  CHANGE Python oracle+vectors must use v1 subsidy, not display 50
+  CHANGE Expose gettxoutsetinfo matching the schedule+fees
+  CHANGE No merge-mine with DOGE/LTC; tail only via later named fork
+  KEEP Coinbase pays subsidy+fees only; fees never mint
+  KEEP Coinbase value exact: overpay/underpay invalid
+  KEEP Single coinbase per block, first tx
+  KEEP Positive output amounts; UTXO supply publicly summable
+  KEEP No premine / no founder allocation
+r-bip352	rewrite
+  CHANGE Do not freeze st1/st2; stop putting R and the subaddress index in tx.data (inscription field).
+  CHANGE Do not ship single-key v1 stealth.
+  CHANGE Receive-privacy: input-pubkey ECDH (SP-style); scan all eligible txs, not marked ones.
+  CHANGE Shareable codes: versioned bech32 + distinct HRP; on-chain outputs stay ordinary gc1 HASH160.
+  CHANGE Keep labels/subaddresses off-chain (no published index).
+  CHANGE Wallet crypto: libsecp256k1 + tagged hashes, not Python ecdsa + SHA256(x).
+  CHANGE Ineligible inputs (coinbase-only): require an eligible input; no extra-R inscription fallback.
+  CHANGE Do not copy BIP-352 Taproot outputs; adapt to P2PKH-equivalent.
+  KEEP Wallet-only: consensus sees ordinary P2PKH-equivalent outputs.
+  KEEP Dual-key view/spend; view detects, spend required to move.
+  KEEP One-time outputs unlinkable from the published receive code without the view key.
+  KEEP No rings / no confidential amounts; supply stays publicly summable.
+  KEEP Recovered one-time keys spend under normal UTXO rules.
+  KEEP Stealth stays out of consensus conformance vectors.
+r-cryptonote	rewrite
+  CHANGE Do not put st1/st2 in inscription tx.data (fingerprints stealth; collides with 520B data)
+  CHANGE Implement true view-only scan via P=sG+B_i; current scan needs spend private
+  CHANGE Drop single-key v1 from any real wallet (one leak = funds + history)
+  CHANGE One-time addresses must be bech32 HASH160 (gc1…), not SHA256(pubkey)[:40]
+  CHANGE Replace ga2 raw hex (no checksum); never put subaddress index on chain
+  CHANGE Replace Python ecdsa; hash compressed shared point with domain separation, not SHA256(x)%n
+  CHANGE Scanner must not require markers — silent-payments-style scan of all outputs
+  CHANGE Write a wallet spec + vectors; Rust node/wallet has zero stealth today
+  KEEP Dual-key view/spend stays wallet-only; consensus sees ordinary P2PKH-equivalent
+  KEEP One-time output is a normal UTXO, not a new script type
+  KEEP View key detects incoming payments; spend key is required to spend
+  KEEP Subaddresses share one view key with distinct spend points
+  KEEP Rings and confidential amounts stay out of v1; supply stays publicly summable
+  KEEP Do not freeze st1/st2 as a consensus fingerprint
+r-insc-dos	keep-as-spec
+  CHANGE Rename constitution §7 'weight' to serialized-byte cap; freeze no-SegWit, no discount
+  CHANGE Cap coinbase script_sig (height + short extra-nonce); reject trailing junk so miners cannot fill 1MB past 520
+  CHANGE Apply the 520 cap to coinbase data in validation, not only encode
+  CHANGE Mainnet policy: min-relay feerate, reject 0-fee, evict/rank by serialized fee/byte
+  CHANGE Miner packs by fee/byte under 1_000_000 B; MAX_TXS is policy only
+  CHANGE Cap regular script_sig to DER+33 so junk sigs cannot allocate block-sized blobs
+  CHANGE Drop 'bech32m / witness-like program later' unless discount stays identically zero
+  CHANGE Specify prune: local after validation; IBD still serves full txs
+  KEEP Optional data 0–520 bytes; empty = no inscription
+  KEEP data committed in txid and sighash; not a VM or token standard
+  KEEP No witness / no 1/4 (or any) byte discount for data or signatures
+  KEEP Block limit is serialized bytes, not a tx-count consensus cap
+  KEEP v1 reference node stores payloads; indexer is non-consensus
+r-codec	keep-as-spec
+  CHANGE Do not use protobuf (or JSON) for consensus preimages or P2P bodies
+  CHANGE Freeze POW 116-byte header (u64 time + extra_nonce_root); drop 80-byte stub
+  CHANGE Write field widths into CONSTITUTION §5 so it matches POW.md
+  CHANGE Specify extra_nonce_root commitment (coinbase extra-nonce encoding)
+  CHANGE Binary frames: magic+command+length+payload; forbid GET_CHAIN JSON dumps
+  CHANGE Frozen hex vectors for tx/sighash/header/block both impls must match
+  CHANGE MAX_BLOCK_BYTES=1_000_000 applies to binary size, not JSON
+  KEEP Binary LE + canonical CompactSize for tx/block; JSON is lab-only
+  KEEP txid = hash256(unsigned bytes); signatures never enter
+  KEEP Inscription data 0–520 B committed in txid and sighash
+  KEEP Same-block UTXO spends; one coinbase; fee = in−out
+  KEEP P2P length-prefix framing only; 4 MiB cap
+  KEEP Reject non-canonical CompactSize as consensus
+r-bech32	rewrite
+  CHANGE Replace hex SHA256(pubkey)[:40]; consensus script_pk stays raw 20-byte HASH160
+  CHANGE Define HASH160=RIPEMD160(SHA256(compressed_pubkey)); reject uncompressed keys
+  CHANGE Freeze BIP173: HRP gc/tg/rg, 5-bit ver 0, then convertbits(hash160,8,5); drop bech32m hedge
+  CHANGE v1 decode: bech32 only, ver==0, 20-byte program, matching HRP; reject mixed-case/wrong HRP; no error-correct
+  CHANGE Later ver>=1, if any, MUST be bech32m (BIP350); v1 wallets reject unknown versions
+  CHANGE Implement Rust+Python encode/decode; add conformance vectors with known-key gc1 strings
+  CHANGE Map/reject prototype hex wallets so lab addresses cannot be reused on mainnet
+  CHANGE Do not encode ga2 stealth blobs as gc1
+  KEEP Compressed secp256k1 pubkey is the only spendable identity
+  KEEP Spend fails unless pubkey hashes to the UTXO recipient/keyhash
+  KEEP Address derivation is deterministic from that compressed pubkey
+  KEEP No script VM; one P2PKH-equivalent output type
+  KEEP Stealth/ga2 remains a wallet library, not an on-chain address
+r-cmpct	rewrite
+  CHANGE Add BIP152-class sendcmpct/cmpctblock/getblocktxn/blocktxn as required reference-node policy
+  CHANGE High-bandwidth push on outbound/miner links; no extra inv RTT at 60s
+  CHANGE Replace one-shot TCP + full JSON NEW_BLOCK as the tip path
+  CHANGE Reconstruct from mempool; prefill coinbase; fall back to full block
+  CHANGE Header-first mining: start next header before body reconstruct
+  CHANGE DoS: shortid collisions, reconstruct timeout, compact cannot exceed MAX_BLOCK_BYTES
+  CHANGE Persistent multiplexed connections (one-msg-per-conn is fatal at 60s)
+  CHANGE Gate 5: publish tip-to-tip latency and stale rate; compact is a mining-fairness launch gate
+  KEEP Headers-first IBD then getdata for missing bodies
+  KEEP inv/getdata/block/tx remain mandatory fallback; compact is not consensus
+  KEEP Mempool + shared chain validation as reconstruction source
+  KEEP Unsolicited tip-announce shape (NEW_BLOCK intent)
+  KEEP 4 MiB message cap; 1 MB block cap
+  KEEP GET_CHAIN full-chain dump stays forbidden
+r-dnsseed	research-needed
+  CHANGE Write seeder ops: ≥2 independent operators, A/AAAA, default P2P port, filter by magic+reachability+recent height
+  CHANGE Hardcoded seed arrays per network in Rust; empty on regtest; fill testnet/mainnet only after named operators
+  CHANGE Resolve DNS when the address book is empty/stale; always fall back to hardcoded if DNS fails
+  CHANGE Persist peers/banlist; CLI --peers / RAM book is not mainnet discovery
+  CHANGE Replace GET_PEERS/JSON and NEW_BLOCK.sender auto-add with binary addr/getaddr
+  CHANGE Shuffle and cap seed answers; limit outbound to any one /16 or ASN from seeds
+  CHANGE Document hardcoded-list updates via release, not a runtime IP download from one host
+  CHANGE Align ARCHITECTURE/ROADMAP: DNS+hardcoded are Gate 4, not a deferred DHT item
+  KEEP Three-source bootstrap: operator seeds.txt + DNS + hardcoded; DHT is not a v1 substitute
+  KEEP Seeds are connect hints only; chain authority is work, never seed identity
+  KEEP Multi-operator requirement; single-operator DNS/hardcoded is an eclipse amplifier
+  KEEP Network-scoped seeds (magic/port/HRP); refuse mixed networks
+  KEEP Addr/GetAddr plus a persistent address book after first connect
+  KEEP Per-IP rate limits and inbound caps as seed-adjacent eclipse controls
+r-tor	keep-as-spec
+  CHANGE Do not add Tor, .onion seeds, or hidden-service listen as a v1 gate or peer identity
+  CHANGE Replace prototype one-shot JSON TCP with persistent binary frames plus network magic
+  CHANGE GET_CHAIN / full-chain JSON dump stays forbidden on testnet/mainnet
+  CHANGE Any later SOCKS5/Tor path is operator config only, never seed format or consensus
+  KEEP Cleartext TCP is the default v1 transport; no TLS/Tor required to peer
+  KEEP 4-byte length prefix and 4 MiB MAX_MESSAGE_SIZE
+  KEEP Per-IP inbound rate limits
+  KEEP Adopt peers only by cumulative work, never by transport identity
+  KEEP Network privacy is not consensus; stealth stays wallet-only
+  KEEP Distinct listen ports per network (9333/19333/19444)
+r-repro	rewrite
+  CHANGE Replace Gate 6 one-liner with a BUILD spec: hermetic env, bit-identical artifacts, N unaffiliated rebuilds matching published hashes
+  CHANGE Pin rustc/cargo via rust-toolchain.toml (version+hash); stop CI dtolnay/rust-toolchain@stable
+  CHANGE Vendor/lock crates.io + C/C++ (secp256k1-sys, RandomX); tagged builds must not fetch the network
+  CHANGE Deterministic release: cargo --locked, SOURCE_DATE_EPOCH, remap-path-prefix, codegen-units=1
+  CHANGE CI: multi-arch hash-equality for consensus objects (RandomX light==fast)
+  CHANGE Treat compiler/crates.io supply-chain as a Gate 6 closer, not a permanent residual
+  CHANGE Do not let POW.md “release signer” / assume-valid substitute for reproduced binaries
+  CHANGE Publish per-tag attestation: tree, rustc --verbose, crate/C hashes, binary SHA256, builder set
+  KEEP Gate 6 intent: independently reproducible tagged releases
+  KEEP Python tree is oracle/spec, not the money binary
+  KEEP Committed Cargo.lock with crates.io checksums
+  KEEP Workspace pin comment; libsecp256k1 on the wire, not pure-Python ecdsa
+  KEEP POW.md: vendor tevador/RandomX at a pinned commit; thin Rust FFI
+  KEEP Tagged release freezes constitution; no mainnet until gates pass
+r-timing	keep-as-spec
+  CHANGE Require libsecp256k1 for sign and verify, not verify-only (§6.2).
+  CHANGE Ban PyCA cryptography as a libsecp equivalent (wallet.py, ARCHITECTURE.md).
+  CHANGE Consensus-reject high-S and non-strict DER; Rust verify currently accepts high-S.
+  CHANGE Money wallets: RFC 6979 via libsecp; never Wallet.sign() random-k ecdsa.
+  CHANGE Stealth ECDH (a*R / r*A) must leave ecdsa.Point and use libsecp.
+  CHANGE Oracle/vectors must match the libsecp accept set (low-S, strict DER).
+  CHANGE Parse-fail junk sigs before curve math (verify DoS, not a key claim).
+  KEEP secp256k1 ECDSA DER; signatures excluded from txid.
+  KEEP Compressed pubkey + P2PKH-equivalent spend.
+  KEEP Invalid signatures rejected (same accept/reject invariant).
+  KEEP Python tree is lab oracle only; not a peering money node.
+  KEEP Gate 3: libsecp-only on testnet/mainnet.
+  KEEP Spectre/cache process leaks stay residual; libsecp is the Python-timing fix.
+r-blocktime	keep-as-spec
+  CHANGE Never ship proto TARGET_BLOCK_TIME=10; Rust/constitution 60s is consensus
+  CHANGE Add compact or header-first relay; inv+1MB gossip will stale-tax 60s miners
+  CHANGE Wallet/RPC policy: 6–12 conf is settlement; 1-conf is unconfirmed
+  CHANGE Gate 5 must publish testnet stale/orphan %; no launch if honest stale is high
+  CHANGE Do not add uncle rewards; orphans must not inflate supply
+  CHANGE Keep HALVING_INTERVAL=2102400 and RandomX 2048/64 bound only to the 60s clock
+  CHANGE Stop exporting oracle TARGET_BLOCK_TIME=10 as if it were a v1 constant
+  KEEP Retarget against a target interval (idea lives; proto 10s does not)
+  KEEP Most-work selection, not longest/fastest tip
+  KEEP MTP of 11 + 2h future skew
+  KEEP No uncle/orphan subsidy; stale blocks do not print
+  KEEP Coinbase maturity as height delta (v1=100, not proto 5)
+  KEEP 1MB size cap is the throughput knob, not a faster clock
+r-maturity	keep-as-spec
+  CHANGE Ship consensus N=100 on testnet/mainnet; never 5
+  CHANGE Do not set consensus N to 144 (not a BTC-day equivalent at 60s)
+  CHANGE Retarget conformance/oracle coinbase-immature-reject 5→100 before v1 parity
+  CHANGE Freeze first-spend: coinbase at h spendable at h+100 (h=1 → 101)
+  CHANGE Money-node mempool must always check maturity at tip+1; omitting spend_height is invalid
+  CHANGE Wallet/exchange waits are policy; a 24h wait is ~1440 blocks, not 144
+  KEEP Coinbase UTXOs locked until spend_height >= create_height + N
+  KEEP Coinbase cannot be spent in its creating block
+  KEEP Same-block spend of non-coinbase remains allowed
+  KEEP Immature spend is a consensus reject, not wallet policy
+  KEEP UTXO metadata carries height + is_coinbase
+  KEEP N=5 stays lab-only; v1 N is already 100 in constitution/Rust
+i-magic	rewrite
+  CHANGE Replace default ports 9333/19333 (Litecoin P2P / LTC testnet RPC)
+  CHANGE Freeze unique non-ASCII hex magics in CONSTITUTION.md; drop GIGA/TGIG/RGIG
+  CHANGE Wire magic into the PoW preimage; header_hash is hash256(header) only today
+  CHANGE gigachaind --network selects magic/port/HRP/datadir; no implicit mainnet
+  CHANGE Never infer network from inbound magic
+  CHANGE Uniqueness tests vs BTC/LTC/DOGE magics and pairwise Gigachain magics
+  CHANGE Python lab stays magic-less; README 9333 is not a mainnet default
+  CHANGE Choose unused P2P/RPC pair (avoid 8333/9332/9333/18333/19332/19333/19335/22556)
+  KEEP Three isolated networks: mainnet, testnet, regtest
+  KEEP Distinct magic + default port + HRP; refuse to mix
+  KEEP Every P2P frame starts with 4-byte magic; wrong magic = drop
+  KEEP 4 MiB max message size
+  KEEP Reject peers with a different genesis
+  KEEP Magic domain-separates work so a testnet header is not a mainnet share
+i-rpc	rewrite
+  CHANGE JSON-RPC on Rust gigachaind with cookie/auth; explorer HTML and REPL are not RPC
+  CHANGE Hex of v1 binary block/tx codecs, not lab JSON dicts or string SHA-256
+  CHANGE Canonical names: getblock, getrawtransaction, sendrawtransaction, gettxout; add getblockhash, getbestblockhash, getblockheader, gettxoutsetinfo
+  CHANGE Base-unit amounts (1e8); bech32 HRP per network; refuse mixed nets
+  CHANGE sendrawtransaction is pre-signed only; drop node-wallet `tx ADDR` as the listing path
+  CHANGE Persistent UTXO + txindex; no chain.json linear scan
+  CHANGE Return confirmations, nBits/target/work, maturity 100, dust 546, spent-vs-missing
+  CHANGE Rate-limit; never expose wallet dump/sign on the exchange port
+  KEEP Block-by-height and tx-by-id reads (explorer /block, /tx)
+  KEEP send path = shared mempool validate then gossip (add_transaction + broadcast)
+  KEEP UTXO lookup by (txid, vout) with height/coinbase/mature flags
+  KEEP Coinbase never accepted into the mempool
+  KEEP Default bind localhost (explorer --host 127.0.0.1)
+  KEEP Same acceptance rules as chain; no RPC-only bypass
+i-walletv3	keep-as-spec
+  CHANGE Ban Python ecdsa on testnet/mainnet; generate/sign/verify only via libsecp256k1 (RFC6979, low-S DER, 33-byte compressed pubs).
+  CHANGE Replace SHA256(pubkey)[:40] hex with bech32 HRP gc/tg/rg, payload 0x00||HASH160; add encode/decode in Rust crypto (none exists).
+  CHANGE Sign hash256(binary v1 sighash_bytes), not SHA256 of the UTF-8 lab string.
+  CHANGE Encrypt by default; refuse plaintext v1 create/save on public nets; persist() must not rewrite an encrypted file as plaintext.
+  CHANGE Wallet v3 keystore: AEAD + memory-hard KDF, bind network/HRP in AAD; homemade SHA-256 XOR+HMAC (crypto_util v2) does not ship.
+  CHANGE Refuse importing lab v1/v2 hex wallets onto mainnet (conformance mapping only).
+  CHANGE Rust needs a wallet/keystore crate; node/crates/storage has no disk wallet.
+  CHANGE CLI: password required to create; --encrypt-wallet must not stay opt-in on money nets.
+  KEEP Compressed secp256k1 ECDSA; signatures excluded from txid; coinbase unsigned.
+  KEEP Spend: provided pubkey must hash to the output keyhash (P2PKH-equivalent).
+  KEEP Password files: empty password rejected; integrity tag; wrong password fails closed.
+  KEEP Atomic write + 0600; stored address must match the derived key.
+  KEEP Dual-key stealth stays wallet-only; do not freeze st1/st2 as consensus.
+  KEEP Network HRPs already assigned: gc / tg / rg.
+i-light	keep-as-spec
+  CHANGE Freeze the constitution/POW header (version, prev, merkle, time width, nBits, nonce, extra_nonce_root) as the PoW preimage; drop UTF-8 hashing and the Rust 80-byte “add extra_nonce later” header
+  CHANGE Wire locator+stop getheaders/headers (MAX_HEADERS) of those full headers; delete GET_CHAIN and node.py’s 4-field full-chain dump
+  CHANGE Select and reorg by header nBits work via a header index + undo; tip-only MemoryChain must not ship
+  CHANGE Keep binary hash256 merkle so merkle-branch/getdata can be added later with no consensus change
+  CHANGE No second cheap header hash and no BIP37 bloom; v1 phones are RPC clients of a full node (POW.md §4.6)
+  CHANGE Encode extra_nonce_root as a commitment tree with a reserved child for later compact filters; do not hash a bare extra-nonce
+  CHANGE Do not put height/index in the header preimage; height is prev-walk plus BIP34
+  CHANGE Keep stealth wallet-only; do not require full-output scan in consensus or P2P
+  KEEP Headers-first then incremental bodies when the peer extends the local tip
+  KEEP Reject a peer whose genesis hash differs
+  KEEP Odd-duplicate-last merkle over txids
+  KEEP txid excludes signatures so merkle leaves stay stable
+  KEEP Most cumulative work wins; length is not the selector
+  KEEP Length-prefixed messages with a hard size cap and per-IP rate limits
+i-feemarket	rewrite
+  CHANGE Add policy MIN_RELAY_FEERATE (base units / binary serialized byte); reject and do not gossip below it
+  CHANGE Add miner BLOCK_MIN_FEERATE >= relay; omit below it; not consensus
+  CHANGE Rank, pack, and evict by feerate, not absolute fee
+  CHANGE Full mempool evicts lowest feerate; drop count-only MAX_MEMPOOL_SIZE=1000 as the limiter
+  CHANGE Zero-fee stays consensus-valid; default policy/CLI must not accept fee=0
+  CHANGE Miner must recompute coinbase from included txs (no stale fees= after truncation)
+  CHANGE MAX_TXS_PER_BLOCK is policy only; block cap is 1_000_000 bytes
+  CHANGE No EIP-1559, fee burn, or package/ancestor auction in v1
+  KEEP fee = sum(inputs)-sum(outputs); overspend invalid
+  KEEP coinbase value = subsidy(h)+fees exactly
+  KEEP shared consensus checks for mempool and chain
+  KEEP mempool is ephemeral; revalidate/drop on reorg
+  KEEP same-block spends allowed; application order
+  KEEP among txs that clear floors, pack highest-paying first
+i-supply-rpc	rewrite
+  CHANGE Ship frozen JSON-RPC gettxoutsetinfo on the Rust node; HTML explorer is not the API
+  CHANGE Fields: height, bestblock, txouts, total_amount (base units), issued_subsidy, unspendable, deterministic set hash
+  CHANGE Hard invariant: total_amount == sum(subsidy(1..=h)) while burns stay illegal
+  CHANGE Compute from crash-safe UTXO db at committed tip; forbid chain.json rescan as the impl
+  CHANGE Drop prototype 50-int units; amounts are u64 base (1 GIGA = 1e8)
+  CHANGE Explorer must consume the same numbers; split is an incident
+  CHANGE Use checked u64 sums; add Python-oracle vectors for issued vs utxo_sum
+  CHANGE Do not treat “or equivalent” as license to ship UTXO count only
+  KEEP Public UTXO set stays reconstructable and summable; no hidden amounts in v1
+  KEEP Coinbase value == subsidy+fees exactly; fees never mint
+  KEEP Apply-in-order UTXO (incl. same-block spends) is the logical oracle
+  KEEP Genesis coinbase is unspendable and not circulating
+  KEEP Explorer/RPC is a cross-check; node mismatch is an incident
+  KEEP gettxoutsetinfo is an emission check, not a PoW check
+i-nets	keep-as-spec
+  CHANGE Complete NetworkParams: magic, port, HRP, genesis hash, initial nBits, RandomX salt, seeds; write magics into the tagged constitution
+  CHANGE Bind PoW to Network: RandomX on mainnet+testnet (salts Gigachain\x01/\x02, magic-prefixed preimage); mock hash256 only on regtest; reject the other
+  CHANGE Require explicit --network; never boot mainnet as PowMode::None
+  CHANGE Datadir + wallet HRP must match Network; refuse tg/rg or chain.json as mainnet
+  CHANGE Version handshake carries magic/genesis; drop cross-net frames
+  CHANGE Same money constants on all three nets (50 GIGA, 60s, 2016, maturity 100, 1MB, dust 546)
+  CHANGE Testnet: distinct genesis+salt+easier launch nBits only; no Bitcoin 20-min min-diff unless constitution amends
+  CHANGE Python run_node stays a networkless oracle; not a public-net binary
+  KEEP Reject a peer whose genesis does not match this process
+  KEEP One process, one Network; never mix chains or magics
+  KEEP Shared UTXO/fee/same-block/520B inscription rules on all nets
+  KEEP MAX_MESSAGE_SIZE 4 MiB
+  KEEP MAX_FUTURE_SKEW 2 hours
+  KEEP Most-work adoption; length is not a selection key
+i-checks	rewrite
+  CHANGE Split assumevalid vs consensus checkpoints; do not implement POW.md 'none below a baked hash' as skip-all-validation
+  CHANGE Ban post-genesis consensus checkpoints; binary must not hard-fail a heavier valid fork
+  CHANGE Ship testnet/mainnet with assumevalid empty/off; no baked hashes at launch
+  CHANGE Later assumevalid only after buried history: skip script/sig only; still check PoW, nBits, merkle, amounts, subsidy, UTXO, maturity
+  CHANGE assumevalid must be CLI-disableable and apply only on ancestors of the baked hash
+  CHANGE Do not use assumevalid/checkpoints as SPV; v1 light clients stay remote full nodes
+  CHANGE Write policy≠consensus in PROTOCOL_V1; stranger supply audit requires assumevalid=0
+  CHANGE No assumeUTXO/UTXO snapshots in v1; Rust connect must not grow a skip-everything flag
+  KEEP Full-validate every block from genesis on accept, IBD, and disk load
+  KEEP Recompute hash and merkle; never trust stored or peer fields
+  KEEP Genesis is the only baked exception (no PoW); reject foreign genesis
+  KEEP Most-work among fully valid chains; no hash-at-height veto
+  KEEP Always check subsidy+fees exact, UTXO apply, sigs, dust, maturity
+i-banscore	rewrite
+  CHANGE Split rate-limit (throttle) from scored misbehavior (protocol crime)
+  CHANGE Decay + threshold + timed ban; persist banlist (constitution §11)
+  CHANGE Score bad magic/checksum, invalid headers/PoW, invalid blocks/txs, GET_CHAIN, stall/withhold
+  CHANGE Persistent sessions: increment score and drop that peer, not one-shot-only
+  CHANGE Bound score/limiter maps; aggregate IPv6 /64 (and IPv4 /24)
+  CHANGE Max inbound/outbound slots; keep feelers out of ordinary eviction
+  CHANGE Rate-limit unknown peers' headers before RandomX (POW.md §8.3)
+  CHANGE Do not auto-add peers from unauthenticated NEW_BLOCK.sender; kill GET_CHAIN dump
+  KEEP Per-IP inbound throttle before reading/handling payload
+  KEEP 4 MiB frame cap then close
+  KEEP Independent keys (do not global-throttle the node)
+  KEEP Sliding window, not a lifetime counter
+  KEEP Close the socket on size/parse failure
+  KEEP Thread-safe limiter state
+i-timewarp	rewrite
+  CHANGE Replace monotonic-only timestamps with consensus MTP of the previous 11 headers
+  CHANGE Freeze window endpoints; do not copy Bitcoin's 2016 off-by-one unless BIP54-style boundary rules ship with it
+  CHANGE Add timewarp rules: first-of-period ts >= prev-7200s; last-of-period ts >= first-of-period
+  CHANGE Document 2h future skew as local policy, not a rule two honest clocks must agree on
+  CHANGE Freeze timestamp width (POW.md u64 vs header.rs u32) before genesis
+  CHANGE Reject wrong nBits and illegal timestamps on connect; BadBits is unused today
+  CHANGE Conformance vectors: majority 4x/period difficulty-down timewarp must be invalid
+  CHANGE Ceremony: genesis time must not pre-dilate the first 2016-block window
+  KEEP Header timestamp is in the PoW preimage
+  KEEP Retarget timespan comes from committed header timestamps, not local mining duration
+  KEEP Difficulty at height h is a pure function of the prefix
+  KEEP Node-local 2h future-skew check (not a consensus object)
+  KEEP Timespan must be treated as positive (prototype actual<1 clamp)
+  KEEP Most-work selection; length is not a money key
+i-sameblock	keep-as-spec
+  CHANGE Freeze apply: for each tx in array order, verify inputs on the working UTXO, then remove inputs, then add outputs; a tx cannot spend its own outputs
+  CHANGE Apply coinbase first (txs[0]); outputs enter the UTXO immediately but stay immature until height+100 (do not copy Python's omit-from-working-set shortcut)
+  CHANGE Child-before-parent is a block reject; consensus never silently sorts
+  CHANGE Add reject vectors: reverse order, same-block coinbase spend, mid-block double-spend, intra-tx self-spend
+  CHANGE Miner must emit ancestor-before-descendant order; fee-desc sort in mempool.py can mine an invalid block
+  CHANGE Unify UTXO rebuild with apply/undo; get_utxo_set currently adds outputs before popping inputs
+  CHANGE Mempool must accept descendants of unconfirmed txs (or miners cannot package the consensus rule)
+  KEEP Later tx in the same block may spend an earlier non-coinbase output
+  KEEP Block tx-array order is the unique order of application; nodes must not reorder on accept
+  KEEP Coinbase cannot be spent in its creating block
+  KEEP Same-block double-spend of one outpoint is invalid
+  KEEP Non-coinbase outputs are immediately spendable by later txs in that block
+  KEEP Fees from chained same-block spends accrue only to that block's coinbase
+i-dust	rewrite
+  CHANGE Do not copy Bitcoin 546; derive from Gigachain 20-byte script_pk sizes or freeze a named formula.
+  CHANGE Consensus floor is frozen; policy/mempool dust may be higher. Delete the 'retunable as policy' hedge.
+  CHANGE If subsidy+fees < dust, allow 0-value unspendable burn (or equivalent); else era 24+ zero-fee blocks are impossible.
+  CHANGE Never store unspendable outputs in the UTXO set.
+  CHANGE Apply the floor to every spendable coinbase split, not only regular txs.
+  CHANGE Python oracle is >0 only; add 545-reject / floor-accept / coinbase-leftover vectors.
+  KEEP Spendable amounts strictly positive (no 0/negative inflation).
+  KEEP Consensus floor on every spendable output; policy-only cannot stop self-mined UTXO spam.
+  KEEP Same floor in chain and mempool (shared validation).
+  KEEP Empty/unspendable script_pk is a different class from small P2PKH.
+  KEEP Change below the floor becomes fee, not a new UTXO.
+i-reorg	rewrite
+  CHANGE Delete GET_CHAIN / wholesale self.chain=peer; reorg only disconnect-to-fork + connect with undo
+  CHANGE Store header index with nBits + cumulative work; compare work on headers before getdata of bodies
+  CHANGE v1 headers must carry nBits; Python HEADERS omit difficulty so a fork cannot prove work
+  CHANGE Warn on reorg depth>=6, critical >=100 (fork hash, depth, dWork); never silent swap
+  CHANGE Do not auto-apply a huge reorg, or a single non-connecting NEW_BLOCK, until header work exceeds local tip; park orphans
+  CHANGE Drop length as a selection key; tip-hash last resort only on equal work (constitution §4)
+  CHANGE Implement most-work reorg in Rust MemoryChain (today tip-only; ROADMAP unchecked)
+  CHANGE No consensus max-reorg-depth or checkpoints that refuse more-work (would split money)
+  KEEP Most cumulative work wins (is_better_chain shape, not 16**hex-zeros)
+  KEEP Reject a peer with a different genesis
+  KEEP Validate the candidate branch before adopting it as tip
+  KEEP Revalidate mempool after any reorg; drop now-invalid txs
+  KEEP Incremental extend when the peer still contains our tip
+  KEEP Genesis contributes zero work
+i-runbook	rewrite
+  CHANGE Write docs/RUNBOOK.md for gigachaind: backup/restore, seeds, upgrade/rollback
+  CHANGE Backups are blocks+undo+headers+UTXO+encrypted wallet; forbid chain.json on testnet/mainnet
+  CHANGE Wallet encryption default; mnemonic/seed export; no --password on argv; audited KDF
+  CHANGE Bootstrap via seeds.txt + multi-operator DNS + hardcoded seeds; persist peers.json+banlist
+  CHANGE No GET_CHAIN dump as sync or restore; headers-first IBD only
+  CHANGE Upgrade: tagged reproducible builds, backup-then-replace, refuse datadir format mismatch
+  CHANGE Snapshot must include undo so a restored node can reorg
+  CHANGE Document RandomX RAM/full_verify, listen/datadir perms, Gate 7 emergency contact
+  KEEP Isolated --data-dir per node; never mix wallets or chains
+  KEEP Atomic persist (tmp+fsync+replace) and refuse a corrupt/invalid store
+  KEEP Encrypted wallet: non-empty password, file mode 0600
+  KEEP Python run_node.py stays lab-only; operators run Rust gigachaind
+  KEEP Distinct magics/ports/HRPs; refuse mixed networks
+  KEEP Post-activation constitution change = tagged doc + coordinated hard fork
+i-comms	rewrite
+  CHANGE Rewrite Gate 0 as phases: lab/oracle until a testnet genesis is announced; say testnet only then; ticker/mainnet only after Gate 7.
+  CHANGE Strip ticker-first copy from README/status (drop hero “21M GIGA”); keep supply numbers in constitution/emission only.
+  CHANGE Every user binary/UI must print network (lab|regtest|testnet|mainnet); default must not be mainnet before the ceremony.
+  CHANGE Stop using constitution mainnet port 9333 in lab runbooks; use 19444/unlabeled lab ports.
+  CHANGE PyPI, crates.io, and GitHub releases must be network-tagged; ban $GIGA / buy / list language until Gate 7.
+  CHANGE Explorer and CLI must show “not money” plus network; never unadorned GIGA as a unit/ticker until Gate 7.
+  CHANGE Separate protocol display-unit name from listing ticker; ticker string is a Gate 7 ceremony constant, not README marketing.
+  CHANGE Package blurbs must say spec/oracle or testnet node, not a shippable “CPU-mineable blockchain.”
+  KEEP No buy, list, or promote a ticker until every LAUNCH.md gate is true in public.
+  KEEP Python tree is spec/oracle, never a mainnet binary.
+  KEEP Lab vs testnet vs mainnet stay distinct (ports, HRP, genesis).
+  KEEP README line: there is no mainnet yet; not money until gates pass.
+  KEEP Constitution display unit and 21M schedule remain in money docs.
+  KEEP Constitution ban: do not launch a ticker on the Python node.
+i-vectors	rewrite
+  CHANGE Replace python-v0.1-json fixtures with v1 wire hex: tx_hex, sighash_hex, header_hex, block_hex; txid=hash256; lowercase, no 0x.
+  CHANGE One typed schema plus dual runners: Rust and Python both load catalog.json; expect reject codes (Overspend, Dust, ImmatureCoinbase), not English substrings.
+  CHANGE Bake v1 constants: 1e8 base units, maturity 100, dust 546, HASH160/bech32, nBits work, network=regtest.
+  CHANGE should_accept is per-case only; top-level flags lie on multi-case files (inscription-max-520, coinbase-immature-reject).
+  CHANGE Stop exporting from gigachain JSON dataclasses; generate from the v1 codec (Rust already has SAMPLE_WIRE).
+  CHANGE Put PoW in conformance/pow/ as (network,height,K,header,hash,nBits,accept); Python must not re-derive RandomX.
+  CHANGE Ban prototype addrs/recipients ("bob","victim") and UTF-8 colon-pipe signing_preimage.hex.
+  CHANGE Fix unsigned-tx dump mutation; add dust, BIP34 height, binary merkle, and u64 overflow vectors.
+  KEEP Named catalog plus one JSON file per invariant with id, CONSTITUTION rule cite, comment.
+  KEEP The 12 logical invariants (overspend, positive outs, same-block, CB height, exact fees, immature CB, txid excludes sigs, 520-byte data, data in txid, work>length, bad sig, wrong pubkey).
+  KEEP Deterministic RFC 6979 test keys labeled not-secret.
+  KEEP Stealth stays wallet-only, never consensus vectors.
+  KEEP JSON envelope wrapping hex so both languages parse the same files.
+  KEEP Byte-stable single-command regen; a new consensus rule without a vector is incomplete.

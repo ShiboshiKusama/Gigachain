@@ -1,0 +1,89 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "id": "coinbase-unique-per-height",
+  "rule": "CONSTITUTION.md §6.3",
+  "should_accept": true,
+  "comment": "coinbase txid is unique per height because the dummy input encodes the block height",
+  "source": "tests/test_chain.py::test_coinbase_tx_id_unique_per_block",
+  "v1_notes": "v1 encodes height in the coinbase field (BIP34-equivalent). Prototype uses sentinel tx_id + output_index=height.",
+  "oracle_constants": {
+    "BLOCK_REWARD": 50,
+    "COINBASE_MATURITY": 5,
+    "MAX_INSCRIPTION_SIZE": 520,
+    "COINBASE_TX_ID": "0000000000000000000000000000000000000000000000000000000000000000",
+    "INITIAL_DIFFICULTY": 4,
+    "MIN_DIFFICULTY": 1,
+    "MAX_DIFFICULTY": 6,
+    "DIFFICULTY_ADJUST_INTERVAL": 20,
+    "TARGET_BLOCK_TIME": 10,
+    "encoding": "python-v0.1-json"
+  },
+  "fixtures": {
+    "wallets": [
+      {
+        "label": "miner",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "4444444444444444444444444444444444444444444444444444444444444444",
+        "public_key_hex": "032c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991",
+        "address": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1"
+      }
+    ],
+    "sentinel_prev_txid": "0000000000000000000000000000000000000000000000000000000000000000",
+    "cases": [
+      {
+        "name": "height_0",
+        "height": 0,
+        "tx": {
+          "inputs": [
+            {
+              "tx_id": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output_index": 0,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1",
+              "amount": 50
+            }
+          ],
+          "data": "",
+          "tx_id": "2f27e8419c25f3622200da372d44baf714cc7baf62400a341abb5b60496c3932",
+          "signing_preimage": {
+            "utf8": "0000000000000000000000000000000000000000000000000000000000000000:0|02c94cc54825d54cabd1ef01e1c6580daa9e7ad1:50|",
+            "hex": "303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303a307c303263393463633534383235643534636162643165663031653163363538306461613965376164313a35307c"
+          }
+        }
+      },
+      {
+        "name": "height_1",
+        "height": 1,
+        "tx": {
+          "inputs": [
+            {
+              "tx_id": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output_index": 1,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1",
+              "amount": 50
+            }
+          ],
+          "data": "",
+          "tx_id": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c",
+          "signing_preimage": {
+            "utf8": "0000000000000000000000000000000000000000000000000000000000000000:1|02c94cc54825d54cabd1ef01e1c6580daa9e7ad1:50|",
+            "hex": "303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303a317c303263393463633534383235643534636162643165663031653163363538306461613965376164313a35307c"
+          }
+        }
+      }
+    ],
+    "same_height_same_txid": true,
+    "distinct_heights_distinct_txid": true
+  }
+}

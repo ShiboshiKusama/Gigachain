@@ -1,0 +1,164 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "id": "coinbase-claims-fees-exactly",
+  "rule": "CONSTITUTION.md §3 / §6.3",
+  "should_accept": true,
+  "comment": "coinbase value must equal subsidy(height) + fees exactly; overpay or underpay is invalid",
+  "source": "tests/test_fees.py::TestCoinbaseReward",
+  "v1_notes": "Prototype subsidy is BLOCK_REWARD=50 display units. v1 subsidy is 5_000_000_000 base units before the first halving.",
+  "oracle_constants": {
+    "BLOCK_REWARD": 50,
+    "COINBASE_MATURITY": 5,
+    "MAX_INSCRIPTION_SIZE": 520,
+    "COINBASE_TX_ID": "0000000000000000000000000000000000000000000000000000000000000000",
+    "INITIAL_DIFFICULTY": 4,
+    "MIN_DIFFICULTY": 1,
+    "MAX_DIFFICULTY": 6,
+    "DIFFICULTY_ADJUST_INTERVAL": 20,
+    "TARGET_BLOCK_TIME": 10,
+    "encoding": "python-v0.1-json"
+  },
+  "fixtures": {
+    "wallets": [
+      {
+        "label": "alice",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+        "public_key_hex": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+        "address": "5b6b92b37b765963ab61d52a3171a54da33778c1"
+      },
+      {
+        "label": "miner",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "4444444444444444444444444444444444444444444444444444444444444444",
+        "public_key_hex": "032c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991",
+        "address": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1"
+      }
+    ],
+    "utxo_set": [
+      {
+        "prev_txid": "c0a5f9b3a741108ccc9d1b9471d69ba0eb4bb6320af066a6883ea7b4de30fb0b",
+        "vout": 0,
+        "recipient": "5b6b92b37b765963ab61d52a3171a54da33778c1",
+        "amount": 50,
+        "height": 1,
+        "is_coinbase": true
+      }
+    ],
+    "spend_height": 6,
+    "subsidy": 50,
+    "fee_paying_tx": {
+      "inputs": [
+        {
+          "tx_id": "c0a5f9b3a741108ccc9d1b9471d69ba0eb4bb6320af066a6883ea7b4de30fb0b",
+          "output_index": 0,
+          "signature": "304602210084a760e55247cb90bd87c62c6b53816db443ad78a0ac5e2adc6570c8f8b9ca39022100ca1e1ae133fc6787566ec7be0c3ca4cefc86ec5296bdb0256812678b8a6f76fa",
+          "public_key": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa"
+        }
+      ],
+      "outputs": [
+        {
+          "recipient": "recipient",
+          "amount": 43
+        }
+      ],
+      "data": "",
+      "tx_id": "9ce18c6dc5053c1e2e0a10b14bfee5e9fa58f4d79fdb74c7652e786f9df8547b",
+      "signing_preimage": {
+        "utf8": "c0a5f9b3a741108ccc9d1b9471d69ba0eb4bb6320af066a6883ea7b4de30fb0b:0|recipient:43|",
+        "hex": "633061356639623361373431313038636363396431623934373164363962613065623462623633323061663036366136383833656137623464653330666230623a307c726563697069656e743a34337c"
+      }
+    },
+    "oracle_fee": {
+      "error": null,
+      "fee": 7,
+      "accepted": true
+    },
+    "expected_coinbase_value": 57,
+    "cases": [
+      {
+        "name": "exact",
+        "should_accept": true,
+        "declared_fees": 7,
+        "coinbase": {
+          "inputs": [
+            {
+              "tx_id": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output_index": 6,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1",
+              "amount": 57
+            }
+          ],
+          "data": "",
+          "tx_id": "96174fe7742138c8734c6f1dfb1bd104ff18b1e30d94f225f98de1eee80c4a3e",
+          "signing_preimage": {
+            "utf8": "0000000000000000000000000000000000000000000000000000000000000000:6|02c94cc54825d54cabd1ef01e1c6580daa9e7ad1:57|",
+            "hex": "303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303a367c303263393463633534383235643534636162643165663031653163363538306461613965376164313a35377c"
+          }
+        }
+      },
+      {
+        "name": "understated",
+        "should_accept": false,
+        "declared_fees": 0,
+        "expected_error_contains": "coinbase pays",
+        "coinbase": {
+          "inputs": [
+            {
+              "tx_id": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output_index": 6,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1",
+              "amount": 50
+            }
+          ],
+          "data": "",
+          "tx_id": "105c51f5fc5f428e11c19cb6e2f458331575f81c6c4db65913f6f94f626da223",
+          "signing_preimage": {
+            "utf8": "0000000000000000000000000000000000000000000000000000000000000000:6|02c94cc54825d54cabd1ef01e1c6580daa9e7ad1:50|",
+            "hex": "303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303a367c303263393463633534383235643534636162643165663031653163363538306461613965376164313a35307c"
+          }
+        }
+      },
+      {
+        "name": "overstated",
+        "should_accept": false,
+        "declared_fees": 10,
+        "expected_error_contains": "coinbase pays",
+        "coinbase": {
+          "inputs": [
+            {
+              "tx_id": "0000000000000000000000000000000000000000000000000000000000000000",
+              "output_index": 6,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "02c94cc54825d54cabd1ef01e1c6580daa9e7ad1",
+              "amount": 60
+            }
+          ],
+          "data": "",
+          "tx_id": "529cb7f0f0d69f36609bae80034dbab10d6ced5caf3158764a24c04bba2ede2f",
+          "signing_preimage": {
+            "utf8": "0000000000000000000000000000000000000000000000000000000000000000:6|02c94cc54825d54cabd1ef01e1c6580daa9e7ad1:60|",
+            "hex": "303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303a367c303263393463633534383235643534636162643165663031653163363538306461613965376164313a36307c"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "constitution": "docs/CONSTITUTION.md",
+  "oracle": "gigachain/ (Python v0.1)",
+  "regenerate": "python3 conformance/export_vectors.py",
+  "note": "Logical rules shared with the Python oracle. Encoding, PoW, maturity (5→100), and address format change for v1; see each vector's v1_notes. Stealth stays wallet-only and is not listed.",
+  "count": 12,
+  "vectors": [
+    {
+      "id": "reject-negative-or-zero-output",
+      "file": "reject-negative-or-zero-output.json",
+      "rule": "CONSTITUTION.md §6.2",
+      "should_accept": false,
+      "comment": "output amounts must be strictly positive; negative or zero is inflation / invalid",
+      "source": "tests/test_hardening.py::TestPositiveAmounts"
+    },
+    {
+      "id": "reject-overspend",
+      "file": "reject-overspend.json",
+      "rule": "CONSTITUTION.md §3 / §6.2",
+      "should_accept": false,
+      "comment": "sum(outputs) must not exceed sum(inputs); fee is inputs - outputs and cannot be negative",
+      "source": "tests/test_chain.py::test_outputs_exceed_inputs_rejected"
+    },
+    {
+      "id": "coinbase-unique-per-height",
+      "file": "coinbase-unique-per-height.json",
+      "rule": "CONSTITUTION.md §6.3",
+      "should_accept": true,
+      "comment": "coinbase txid is unique per height because the dummy input encodes the block height",
+      "source": "tests/test_chain.py::test_coinbase_tx_id_unique_per_block"
+    },
+    {
+      "id": "coinbase-claims-fees-exactly",
+      "file": "coinbase-claims-fees-exactly.json",
+      "rule": "CONSTITUTION.md §3 / §6.3",
+      "should_accept": true,
+      "comment": "coinbase value must equal subsidy(height) + fees exactly; overpay or underpay is invalid",
+      "source": "tests/test_fees.py::TestCoinbaseReward"
+    },
+    {
+      "id": "same-block-spend-ok",
+      "file": "same-block-spend-ok.json",
+      "rule": "CONSTITUTION.md §6.2",
+      "should_accept": true,
+      "comment": "later tx in the same block may spend an earlier tx's output; order of application is block order",
+      "source": "tests/test_consensus.py::TestSameBlockChaining"
+    },
+    {
+      "id": "coinbase-immature-reject",
+      "file": "coinbase-immature-reject.json",
+      "rule": "CONSTITUTION.md §6.3",
+      "should_accept": false,
+      "comment": "coinbase outputs cannot be spent until creation_height + COINBASE_MATURITY",
+      "source": "tests/test_consensus.py::TestCoinbaseMaturity"
+    },
+    {
+      "id": "txid-excludes-signatures",
+      "file": "txid-excludes-signatures.json",
+      "rule": "CONSTITUTION.md §6.1",
+      "should_accept": true,
+      "comment": "txid is the hash of the signing-relevant serialization excluding signatures",
+      "source": "tests/test_wallet.py::test_signatures_excluded_from_tx_id"
+    },
+    {
+      "id": "inscription-max-520",
+      "file": "inscription-max-520.json",
+      "rule": "CONSTITUTION.md §6.4",
+      "should_accept": true,
+      "comment": "inscription payload is 0–520 bytes; 520 is accepted, 521 is rejected",
+      "source": "tests/test_inscriptions.py::TestMakeInscriptionTx / TestInscriptionInBlock"
+    },
+    {
+      "id": "inscription-in-txid",
+      "file": "inscription-in-txid.json",
+      "rule": "CONSTITUTION.md §6.1 / §6.4",
+      "should_accept": true,
+      "comment": "optional data is committed in txid and in the signature preimage",
+      "source": "tests/test_inscriptions.py::TestTxIdWithData"
+    },
+    {
+      "id": "better-chain-is-more-work",
+      "file": "better-chain-is-more-work.json",
+      "rule": "CONSTITUTION.md §4",
+      "should_accept": true,
+      "comment": "most cumulative work wins; a shorter high-work chain beats a longer low-work chain",
+      "source": "tests/test_work_privacy.py::TestChainWork"
+    },
+    {
+      "id": "reject-bad-sig",
+      "file": "reject-bad-sig.json",
+      "rule": "CONSTITUTION.md §6.2",
+      "should_accept": false,
+      "comment": "spend must carry a valid secp256k1 ECDSA signature over the signing preimage",
+      "source": "tests/test_wallet.py::test_invalid_signature_rejected"
+    },
+    {
+      "id": "reject-wrong-pubkey",
+      "file": "reject-wrong-pubkey.json",
+      "rule": "CONSTITUTION.md §6.2",
+      "should_accept": false,
+      "comment": "provided pubkey must hash to the UTXO address; a valid signature from a different key is not a spend",
+      "source": "tests/test_wallet.py::test_wrong_key_tx_rejected"
+    }
+  ]
+}

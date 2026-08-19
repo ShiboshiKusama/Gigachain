@@ -1,6 +1,11 @@
 # Gigachain Protocol (v0.1)
 
-This document is the **current** protocol description. Older `SPEC.md` text
+> **Lab spec.** Money rules for a future mainnet are in
+> [docs/CONSTITUTION.md](docs/CONSTITUTION.md) and
+> [docs/PROTOCOL_V1.md](docs/PROTOCOL_V1.md). This file describes the Python
+> prototype only.
+
+This document is the **current lab** protocol description. Older `SPEC.md` text
 described Phase 1 only and is superseded here.
 
 ## Overview

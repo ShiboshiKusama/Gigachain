@@ -1,0 +1,571 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "id": "better-chain-is-more-work",
+  "rule": "CONSTITUTION.md §4",
+  "should_accept": true,
+  "comment": "most cumulative work wins; a shorter high-work chain beats a longer low-work chain",
+  "source": "tests/test_work_privacy.py::TestChainWork",
+  "v1_notes": "Prototype work is 16**leading_hex_zeros from timestamp windows. v1 work is 2**256/(target+1) with nBits and no difficulty clamp. The selection key (work, not length) is unchanged.",
+  "oracle_constants": {
+    "BLOCK_REWARD": 50,
+    "COINBASE_MATURITY": 5,
+    "MAX_INSCRIPTION_SIZE": 520,
+    "COINBASE_TX_ID": "0000000000000000000000000000000000000000000000000000000000000000",
+    "INITIAL_DIFFICULTY": 4,
+    "MIN_DIFFICULTY": 1,
+    "MAX_DIFFICULTY": 6,
+    "DIFFICULTY_ADJUST_INTERVAL": 20,
+    "TARGET_BLOCK_TIME": 10,
+    "encoding": "python-v0.1-json"
+  },
+  "fixtures": {
+    "work_formula_prototype": "block_work(d) = 16 ** d; genesis work = 0",
+    "work_formula_v1": "2**256 / (target + 1)",
+    "high_work_chain": {
+      "length": 22,
+      "total_work": 2359296,
+      "headers": [
+        {
+          "index": 0,
+          "timestamp": 1700000000,
+          "previous_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "nonce": 0,
+          "merkle_root": "2f27e8419c25f3622200da372d44baf714cc7baf62400a341abb5b60496c3932",
+          "hash": "f92012a9e496dc22c4268d12fdbfefc0fc825aae59b359a303b21b3d0ae52e20",
+          "difficulty": 0,
+          "work": 0,
+          "coinbase_tx_id": "2f27e8419c25f3622200da372d44baf714cc7baf62400a341abb5b60496c3932"
+        },
+        {
+          "index": 1,
+          "timestamp": 1700000000,
+          "previous_hash": "f92012a9e496dc22c4268d12fdbfefc0fc825aae59b359a303b21b3d0ae52e20",
+          "nonce": 0,
+          "merkle_root": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c",
+          "hash": "6c009ff7799b365511156616d35420fe6b6dff6a8827ea3801982a067964a1cd",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c"
+        },
+        {
+          "index": 2,
+          "timestamp": 1700000000,
+          "previous_hash": "6c009ff7799b365511156616d35420fe6b6dff6a8827ea3801982a067964a1cd",
+          "nonce": 0,
+          "merkle_root": "05e2332ae2e630b47af02faed96ec61b8697a2d057cb7c8c530a247fa15312ba",
+          "hash": "7ae58906f37878ec3005b286a81c7d9dc8e1fcf56053f65bdf00f132c3467eee",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "05e2332ae2e630b47af02faed96ec61b8697a2d057cb7c8c530a247fa15312ba"
+        },
+        {
+          "index": 3,
+          "timestamp": 1700000000,
+          "previous_hash": "7ae58906f37878ec3005b286a81c7d9dc8e1fcf56053f65bdf00f132c3467eee",
+          "nonce": 0,
+          "merkle_root": "ae533d84b89b889d115138f142ee49e9e3d7b05b9f8dfc7db1c527366466bd28",
+          "hash": "cab4ceaa50f048277f8d8d54c9ad8ca0b5152442633194cec85509435595d5db",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "ae533d84b89b889d115138f142ee49e9e3d7b05b9f8dfc7db1c527366466bd28"
+        },
+        {
+          "index": 4,
+          "timestamp": 1700000000,
+          "previous_hash": "cab4ceaa50f048277f8d8d54c9ad8ca0b5152442633194cec85509435595d5db",
+          "nonce": 0,
+          "merkle_root": "aa9707f1b24e9b083458d7480abfb8e84b617e71bd26c3ad459932fe33d83731",
+          "hash": "db4d3cdd6f4dbb89b16b3d455919d63c238a76ef6cd49218d21a8819853917ed",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "aa9707f1b24e9b083458d7480abfb8e84b617e71bd26c3ad459932fe33d83731"
+        },
+        {
+          "index": 5,
+          "timestamp": 1700000000,
+          "previous_hash": "db4d3cdd6f4dbb89b16b3d455919d63c238a76ef6cd49218d21a8819853917ed",
+          "nonce": 0,
+          "merkle_root": "e9e1e4da2421fff040d8848bedc0b139d22bc6e374ab2e7b7810607b80363a1d",
+          "hash": "51f7b8e37fcdac0cc37ae3a34a2a19af26480c124ecc848a27d0866c85063309",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "e9e1e4da2421fff040d8848bedc0b139d22bc6e374ab2e7b7810607b80363a1d"
+        },
+        {
+          "index": 6,
+          "timestamp": 1700000000,
+          "previous_hash": "51f7b8e37fcdac0cc37ae3a34a2a19af26480c124ecc848a27d0866c85063309",
+          "nonce": 0,
+          "merkle_root": "105c51f5fc5f428e11c19cb6e2f458331575f81c6c4db65913f6f94f626da223",
+          "hash": "9685403b5364c9335d4e785faf723110c62994d64f8431ddcaa95ca6df51fe01",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "105c51f5fc5f428e11c19cb6e2f458331575f81c6c4db65913f6f94f626da223"
+        },
+        {
+          "index": 7,
+          "timestamp": 1700000000,
+          "previous_hash": "9685403b5364c9335d4e785faf723110c62994d64f8431ddcaa95ca6df51fe01",
+          "nonce": 0,
+          "merkle_root": "47e7b59efbc2ab23fa28ef4e05eb68ced7e8156bbbb5d21fcdeae0ce67464eec",
+          "hash": "1fb23dc4c371aaaf392dc94a9f395013ea3b7cacb5e0f75bf9f1e6518a9258b4",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "47e7b59efbc2ab23fa28ef4e05eb68ced7e8156bbbb5d21fcdeae0ce67464eec"
+        },
+        {
+          "index": 8,
+          "timestamp": 1700000000,
+          "previous_hash": "1fb23dc4c371aaaf392dc94a9f395013ea3b7cacb5e0f75bf9f1e6518a9258b4",
+          "nonce": 0,
+          "merkle_root": "6aa4d7e3a5d21c645dd8dd4c1205472e850697f5d4016ea2897f4b708c77d90d",
+          "hash": "469d62d7e81bf93caa1bdb786d60830e22c92c7e7e8d6c99da5eb51dbacf14c4",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "6aa4d7e3a5d21c645dd8dd4c1205472e850697f5d4016ea2897f4b708c77d90d"
+        },
+        {
+          "index": 9,
+          "timestamp": 1700000000,
+          "previous_hash": "469d62d7e81bf93caa1bdb786d60830e22c92c7e7e8d6c99da5eb51dbacf14c4",
+          "nonce": 0,
+          "merkle_root": "1629e406d046417b619ede7211d24d7f8b557216b5fbf2311cbfad13e704243d",
+          "hash": "aed7c61ee8e44c15c4a03dd5d59b15fc2586a13e2c6c806b47bf7b49a43a133e",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "1629e406d046417b619ede7211d24d7f8b557216b5fbf2311cbfad13e704243d"
+        },
+        {
+          "index": 10,
+          "timestamp": 1700000000,
+          "previous_hash": "aed7c61ee8e44c15c4a03dd5d59b15fc2586a13e2c6c806b47bf7b49a43a133e",
+          "nonce": 0,
+          "merkle_root": "d6cd0bec48f77219503ad2d8fa5470a150740c9a5357703b52886ee9c7b3bdf0",
+          "hash": "4abdfb8b2220e58be1a6e173b795a27ee9dbcb69399db8698d886473b00ec072",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "d6cd0bec48f77219503ad2d8fa5470a150740c9a5357703b52886ee9c7b3bdf0"
+        },
+        {
+          "index": 11,
+          "timestamp": 1700000000,
+          "previous_hash": "4abdfb8b2220e58be1a6e173b795a27ee9dbcb69399db8698d886473b00ec072",
+          "nonce": 0,
+          "merkle_root": "c685bda3f282e7ca7bb5331b4afe741ca51f1ba420bf47418f683f45acefc2cd",
+          "hash": "f66fbffb97063f12fb0bfe995ccc1120da60e77dd62891e9bb95b60b3124d370",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "c685bda3f282e7ca7bb5331b4afe741ca51f1ba420bf47418f683f45acefc2cd"
+        },
+        {
+          "index": 12,
+          "timestamp": 1700000000,
+          "previous_hash": "f66fbffb97063f12fb0bfe995ccc1120da60e77dd62891e9bb95b60b3124d370",
+          "nonce": 0,
+          "merkle_root": "18bd7f4896abee4b135680d2059344a7c24de2ad0cd241654d41d9b17a8a8c33",
+          "hash": "4b93be46f91d22bc7e9896fd94952791893d46aa335c9e8b131b49746ac3a077",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "18bd7f4896abee4b135680d2059344a7c24de2ad0cd241654d41d9b17a8a8c33"
+        },
+        {
+          "index": 13,
+          "timestamp": 1700000000,
+          "previous_hash": "4b93be46f91d22bc7e9896fd94952791893d46aa335c9e8b131b49746ac3a077",
+          "nonce": 0,
+          "merkle_root": "76360a05ed659cbb24dfb3a516750cb8c5bea6aebb1123ca62228a03ab4d22b2",
+          "hash": "6e96d6c5ef1430ea7cb69b3d7e4a95399a8d1d861527030aa7b9d6cf51320e30",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "76360a05ed659cbb24dfb3a516750cb8c5bea6aebb1123ca62228a03ab4d22b2"
+        },
+        {
+          "index": 14,
+          "timestamp": 1700000000,
+          "previous_hash": "6e96d6c5ef1430ea7cb69b3d7e4a95399a8d1d861527030aa7b9d6cf51320e30",
+          "nonce": 0,
+          "merkle_root": "4b9f84d465b5c8780cccd94ea39a17d5a989ac0bda6b524371fdc299364896ed",
+          "hash": "2d6bce47b66adfc870dc28cecbbb1ff028e066db2ca9f42f9a275147d40a47e4",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "4b9f84d465b5c8780cccd94ea39a17d5a989ac0bda6b524371fdc299364896ed"
+        },
+        {
+          "index": 15,
+          "timestamp": 1700000000,
+          "previous_hash": "2d6bce47b66adfc870dc28cecbbb1ff028e066db2ca9f42f9a275147d40a47e4",
+          "nonce": 0,
+          "merkle_root": "d0a9130c8807d1da3ee6f09139b6f270f5bd669bd7608f89c3a2e1b5bc05fe88",
+          "hash": "5665a2cd5731ad4734b2eda2b24c35441f9b75f8702b969fc5b5f719e986135f",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "d0a9130c8807d1da3ee6f09139b6f270f5bd669bd7608f89c3a2e1b5bc05fe88"
+        },
+        {
+          "index": 16,
+          "timestamp": 1700000000,
+          "previous_hash": "5665a2cd5731ad4734b2eda2b24c35441f9b75f8702b969fc5b5f719e986135f",
+          "nonce": 0,
+          "merkle_root": "bc255efe6fd99e20b071e71b0742a5b30d3255b39c9b741a27684001cacdc8d2",
+          "hash": "9fe7e3c075f70eaa99885262cb5db02f2670275fec6711cb13de76fc7fb63544",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "bc255efe6fd99e20b071e71b0742a5b30d3255b39c9b741a27684001cacdc8d2"
+        },
+        {
+          "index": 17,
+          "timestamp": 1700000000,
+          "previous_hash": "9fe7e3c075f70eaa99885262cb5db02f2670275fec6711cb13de76fc7fb63544",
+          "nonce": 0,
+          "merkle_root": "2a85d7a05e3c932946f6da718487b5996e169be141495cc06e7691efa7251640",
+          "hash": "2c1783c7cf27085af3acec049e00160fe6549ffd530cac97d9ad5b602b269cf7",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "2a85d7a05e3c932946f6da718487b5996e169be141495cc06e7691efa7251640"
+        },
+        {
+          "index": 18,
+          "timestamp": 1700000000,
+          "previous_hash": "2c1783c7cf27085af3acec049e00160fe6549ffd530cac97d9ad5b602b269cf7",
+          "nonce": 0,
+          "merkle_root": "506b748c1e1bf9d03c20316c815e8f5c9f48f45ce6979f164ed4412e48f5c870",
+          "hash": "f48af7bc492317097405ed3895c7d3bca16b3b35cf9ac19895273af215fadd41",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "506b748c1e1bf9d03c20316c815e8f5c9f48f45ce6979f164ed4412e48f5c870"
+        },
+        {
+          "index": 19,
+          "timestamp": 1700000000,
+          "previous_hash": "f48af7bc492317097405ed3895c7d3bca16b3b35cf9ac19895273af215fadd41",
+          "nonce": 0,
+          "merkle_root": "570cdba6893cb63155aa9e725861584d1aeee95bc2f12ab8103f79e7a75cff07",
+          "hash": "d61bfec856887a766863528b0d3c62ac90e584f0203439f04f8a942c93512a6f",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "570cdba6893cb63155aa9e725861584d1aeee95bc2f12ab8103f79e7a75cff07"
+        },
+        {
+          "index": 20,
+          "timestamp": 1700000000,
+          "previous_hash": "d61bfec856887a766863528b0d3c62ac90e584f0203439f04f8a942c93512a6f",
+          "nonce": 0,
+          "merkle_root": "d4e543612dab4996a57b08bcc6802720e52b5e12abe7f89d929ce31d0267a867",
+          "hash": "c68588606920a385c35613f199bee04190f20267dd6541a63ce1cbc457cc28fd",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "d4e543612dab4996a57b08bcc6802720e52b5e12abe7f89d929ce31d0267a867"
+        },
+        {
+          "index": 21,
+          "timestamp": 1700000000,
+          "previous_hash": "c68588606920a385c35613f199bee04190f20267dd6541a63ce1cbc457cc28fd",
+          "nonce": 0,
+          "merkle_root": "5f66a40f092357839ab8291ac63a285cca7d535009fe6ecd4fdcdc5effbb4b53",
+          "hash": "81c7dc3da885a61d9b19208f7ff9448c71794b126d79fc9013c79fd439154647",
+          "difficulty": 5,
+          "work": 1048576,
+          "coinbase_tx_id": "5f66a40f092357839ab8291ac63a285cca7d535009fe6ecd4fdcdc5effbb4b53"
+        }
+      ]
+    },
+    "low_work_chain": {
+      "length": 26,
+      "total_work": 1331200,
+      "headers": [
+        {
+          "index": 0,
+          "timestamp": 1700000000,
+          "previous_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "nonce": 0,
+          "merkle_root": "2f27e8419c25f3622200da372d44baf714cc7baf62400a341abb5b60496c3932",
+          "hash": "f92012a9e496dc22c4268d12fdbfefc0fc825aae59b359a303b21b3d0ae52e20",
+          "difficulty": 0,
+          "work": 0,
+          "coinbase_tx_id": "2f27e8419c25f3622200da372d44baf714cc7baf62400a341abb5b60496c3932"
+        },
+        {
+          "index": 1,
+          "timestamp": 1700001000,
+          "previous_hash": "f92012a9e496dc22c4268d12fdbfefc0fc825aae59b359a303b21b3d0ae52e20",
+          "nonce": 0,
+          "merkle_root": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c",
+          "hash": "cf732470dd8bf8b3987168bc5fa10e19e498f40f784f3cc0d95436fadbf2d46b",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "fe847a077371ee64c3715b1cc5049ebbd37fec9fb495db1d3613571cb712be2c"
+        },
+        {
+          "index": 2,
+          "timestamp": 1700002000,
+          "previous_hash": "cf732470dd8bf8b3987168bc5fa10e19e498f40f784f3cc0d95436fadbf2d46b",
+          "nonce": 0,
+          "merkle_root": "05e2332ae2e630b47af02faed96ec61b8697a2d057cb7c8c530a247fa15312ba",
+          "hash": "496c8c3520f9e23835f10965e908aa73e67604ab6ff7bf5b56e418de4bc1cbb0",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "05e2332ae2e630b47af02faed96ec61b8697a2d057cb7c8c530a247fa15312ba"
+        },
+        {
+          "index": 3,
+          "timestamp": 1700003000,
+          "previous_hash": "496c8c3520f9e23835f10965e908aa73e67604ab6ff7bf5b56e418de4bc1cbb0",
+          "nonce": 0,
+          "merkle_root": "ae533d84b89b889d115138f142ee49e9e3d7b05b9f8dfc7db1c527366466bd28",
+          "hash": "1b166b4fafdbaa25ae41df7a0d62c889efdfa515a1a10960e56a42a2de691233",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "ae533d84b89b889d115138f142ee49e9e3d7b05b9f8dfc7db1c527366466bd28"
+        },
+        {
+          "index": 4,
+          "timestamp": 1700004000,
+          "previous_hash": "1b166b4fafdbaa25ae41df7a0d62c889efdfa515a1a10960e56a42a2de691233",
+          "nonce": 0,
+          "merkle_root": "aa9707f1b24e9b083458d7480abfb8e84b617e71bd26c3ad459932fe33d83731",
+          "hash": "fa3fab45f3f3864c5d156ebd8c6be1097d8339887cade833f3d97754ef06934e",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "aa9707f1b24e9b083458d7480abfb8e84b617e71bd26c3ad459932fe33d83731"
+        },
+        {
+          "index": 5,
+          "timestamp": 1700005000,
+          "previous_hash": "fa3fab45f3f3864c5d156ebd8c6be1097d8339887cade833f3d97754ef06934e",
+          "nonce": 0,
+          "merkle_root": "e9e1e4da2421fff040d8848bedc0b139d22bc6e374ab2e7b7810607b80363a1d",
+          "hash": "0b2054792bd7b4e50e9701bbdc7ed378f35cebcc15098b12087835e5d9d64076",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "e9e1e4da2421fff040d8848bedc0b139d22bc6e374ab2e7b7810607b80363a1d"
+        },
+        {
+          "index": 6,
+          "timestamp": 1700006000,
+          "previous_hash": "0b2054792bd7b4e50e9701bbdc7ed378f35cebcc15098b12087835e5d9d64076",
+          "nonce": 0,
+          "merkle_root": "105c51f5fc5f428e11c19cb6e2f458331575f81c6c4db65913f6f94f626da223",
+          "hash": "9db852eaaf8d731e7824650dca55ef9b62f7b99fd12dc8a63de2d5881c7307d1",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "105c51f5fc5f428e11c19cb6e2f458331575f81c6c4db65913f6f94f626da223"
+        },
+        {
+          "index": 7,
+          "timestamp": 1700007000,
+          "previous_hash": "9db852eaaf8d731e7824650dca55ef9b62f7b99fd12dc8a63de2d5881c7307d1",
+          "nonce": 0,
+          "merkle_root": "47e7b59efbc2ab23fa28ef4e05eb68ced7e8156bbbb5d21fcdeae0ce67464eec",
+          "hash": "11b96ff94e48eff540496cd235bbff6397882e5214c2db1ce8c2fba4bbccdd9e",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "47e7b59efbc2ab23fa28ef4e05eb68ced7e8156bbbb5d21fcdeae0ce67464eec"
+        },
+        {
+          "index": 8,
+          "timestamp": 1700008000,
+          "previous_hash": "11b96ff94e48eff540496cd235bbff6397882e5214c2db1ce8c2fba4bbccdd9e",
+          "nonce": 0,
+          "merkle_root": "6aa4d7e3a5d21c645dd8dd4c1205472e850697f5d4016ea2897f4b708c77d90d",
+          "hash": "a80a554e61673e109bf9741f9da7d7bb2d59c04feae9a8fbb46b24f65602c5fb",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "6aa4d7e3a5d21c645dd8dd4c1205472e850697f5d4016ea2897f4b708c77d90d"
+        },
+        {
+          "index": 9,
+          "timestamp": 1700009000,
+          "previous_hash": "a80a554e61673e109bf9741f9da7d7bb2d59c04feae9a8fbb46b24f65602c5fb",
+          "nonce": 0,
+          "merkle_root": "1629e406d046417b619ede7211d24d7f8b557216b5fbf2311cbfad13e704243d",
+          "hash": "35e5c2e86ed17d1ef15d32d4df5a637a7d6a48eb4d8448843c4afd550ce19006",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "1629e406d046417b619ede7211d24d7f8b557216b5fbf2311cbfad13e704243d"
+        },
+        {
+          "index": 10,
+          "timestamp": 1700010000,
+          "previous_hash": "35e5c2e86ed17d1ef15d32d4df5a637a7d6a48eb4d8448843c4afd550ce19006",
+          "nonce": 0,
+          "merkle_root": "d6cd0bec48f77219503ad2d8fa5470a150740c9a5357703b52886ee9c7b3bdf0",
+          "hash": "0b25fd3ff44219783cdcb5ee49320df442414ff117404e5f5742d7d3d55dc6b1",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "d6cd0bec48f77219503ad2d8fa5470a150740c9a5357703b52886ee9c7b3bdf0"
+        },
+        {
+          "index": 11,
+          "timestamp": 1700011000,
+          "previous_hash": "0b25fd3ff44219783cdcb5ee49320df442414ff117404e5f5742d7d3d55dc6b1",
+          "nonce": 0,
+          "merkle_root": "c685bda3f282e7ca7bb5331b4afe741ca51f1ba420bf47418f683f45acefc2cd",
+          "hash": "47e645fab0fd4884aac00fb1ca438db425fe238534050724dfbcdad826c4d86e",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "c685bda3f282e7ca7bb5331b4afe741ca51f1ba420bf47418f683f45acefc2cd"
+        },
+        {
+          "index": 12,
+          "timestamp": 1700012000,
+          "previous_hash": "47e645fab0fd4884aac00fb1ca438db425fe238534050724dfbcdad826c4d86e",
+          "nonce": 0,
+          "merkle_root": "18bd7f4896abee4b135680d2059344a7c24de2ad0cd241654d41d9b17a8a8c33",
+          "hash": "071788b6df49002c797608e0b683ae65a5a391114b46fb942fdea9146ad0dbfd",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "18bd7f4896abee4b135680d2059344a7c24de2ad0cd241654d41d9b17a8a8c33"
+        },
+        {
+          "index": 13,
+          "timestamp": 1700013000,
+          "previous_hash": "071788b6df49002c797608e0b683ae65a5a391114b46fb942fdea9146ad0dbfd",
+          "nonce": 0,
+          "merkle_root": "76360a05ed659cbb24dfb3a516750cb8c5bea6aebb1123ca62228a03ab4d22b2",
+          "hash": "8f9f81e702bca34ffb846295a0e6679dd455b265b61c3ba282d6c900d30c74d9",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "76360a05ed659cbb24dfb3a516750cb8c5bea6aebb1123ca62228a03ab4d22b2"
+        },
+        {
+          "index": 14,
+          "timestamp": 1700014000,
+          "previous_hash": "8f9f81e702bca34ffb846295a0e6679dd455b265b61c3ba282d6c900d30c74d9",
+          "nonce": 0,
+          "merkle_root": "4b9f84d465b5c8780cccd94ea39a17d5a989ac0bda6b524371fdc299364896ed",
+          "hash": "6d3564776fb0faf094514adaad36fd170f817dee8ec914db337689ad6ad732dc",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "4b9f84d465b5c8780cccd94ea39a17d5a989ac0bda6b524371fdc299364896ed"
+        },
+        {
+          "index": 15,
+          "timestamp": 1700015000,
+          "previous_hash": "6d3564776fb0faf094514adaad36fd170f817dee8ec914db337689ad6ad732dc",
+          "nonce": 0,
+          "merkle_root": "d0a9130c8807d1da3ee6f09139b6f270f5bd669bd7608f89c3a2e1b5bc05fe88",
+          "hash": "12728a9acf08c0a6d6a1aaa7edc5c3b2a833d004ee0a61fec7b6db0ba6a7a32d",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "d0a9130c8807d1da3ee6f09139b6f270f5bd669bd7608f89c3a2e1b5bc05fe88"
+        },
+        {
+          "index": 16,
+          "timestamp": 1700016000,
+          "previous_hash": "12728a9acf08c0a6d6a1aaa7edc5c3b2a833d004ee0a61fec7b6db0ba6a7a32d",
+          "nonce": 0,
+          "merkle_root": "bc255efe6fd99e20b071e71b0742a5b30d3255b39c9b741a27684001cacdc8d2",
+          "hash": "0ef55c346505af54c6607b3eab8299c237ff77436309383fbac0aa2c3f956f3e",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "bc255efe6fd99e20b071e71b0742a5b30d3255b39c9b741a27684001cacdc8d2"
+        },
+        {
+          "index": 17,
+          "timestamp": 1700017000,
+          "previous_hash": "0ef55c346505af54c6607b3eab8299c237ff77436309383fbac0aa2c3f956f3e",
+          "nonce": 0,
+          "merkle_root": "2a85d7a05e3c932946f6da718487b5996e169be141495cc06e7691efa7251640",
+          "hash": "40d2e9094df8e6c92827fe76c79bca1291cd6de2f8e66f9df9a5350cda3d32f6",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "2a85d7a05e3c932946f6da718487b5996e169be141495cc06e7691efa7251640"
+        },
+        {
+          "index": 18,
+          "timestamp": 1700018000,
+          "previous_hash": "40d2e9094df8e6c92827fe76c79bca1291cd6de2f8e66f9df9a5350cda3d32f6",
+          "nonce": 0,
+          "merkle_root": "506b748c1e1bf9d03c20316c815e8f5c9f48f45ce6979f164ed4412e48f5c870",
+          "hash": "5f13c4a8580cd0171f8a4c58e0a9f3eb6358849f915abe6bf03431b2ab7a1e74",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "506b748c1e1bf9d03c20316c815e8f5c9f48f45ce6979f164ed4412e48f5c870"
+        },
+        {
+          "index": 19,
+          "timestamp": 1700019000,
+          "previous_hash": "5f13c4a8580cd0171f8a4c58e0a9f3eb6358849f915abe6bf03431b2ab7a1e74",
+          "nonce": 0,
+          "merkle_root": "570cdba6893cb63155aa9e725861584d1aeee95bc2f12ab8103f79e7a75cff07",
+          "hash": "e11526fed602d42e701ed5f2c46ae98137ee4a705538d1e8aba0e2ac9f146bd4",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "570cdba6893cb63155aa9e725861584d1aeee95bc2f12ab8103f79e7a75cff07"
+        },
+        {
+          "index": 20,
+          "timestamp": 1700020000,
+          "previous_hash": "e11526fed602d42e701ed5f2c46ae98137ee4a705538d1e8aba0e2ac9f146bd4",
+          "nonce": 0,
+          "merkle_root": "d4e543612dab4996a57b08bcc6802720e52b5e12abe7f89d929ce31d0267a867",
+          "hash": "9b9ce3e26cc583f910e0d7e15846d06c7eb943bd0c537986c5470c32e9bba000",
+          "difficulty": 4,
+          "work": 65536,
+          "coinbase_tx_id": "d4e543612dab4996a57b08bcc6802720e52b5e12abe7f89d929ce31d0267a867"
+        },
+        {
+          "index": 21,
+          "timestamp": 1700021000,
+          "previous_hash": "9b9ce3e26cc583f910e0d7e15846d06c7eb943bd0c537986c5470c32e9bba000",
+          "nonce": 0,
+          "merkle_root": "5f66a40f092357839ab8291ac63a285cca7d535009fe6ecd4fdcdc5effbb4b53",
+          "hash": "35927da8ad4aa062cf2f93c5495f6d54380c5d59ea794d9d3e7033c47e74b6b5",
+          "difficulty": 3,
+          "work": 4096,
+          "coinbase_tx_id": "5f66a40f092357839ab8291ac63a285cca7d535009fe6ecd4fdcdc5effbb4b53"
+        },
+        {
+          "index": 22,
+          "timestamp": 1700022000,
+          "previous_hash": "35927da8ad4aa062cf2f93c5495f6d54380c5d59ea794d9d3e7033c47e74b6b5",
+          "nonce": 0,
+          "merkle_root": "3040e58b911a8f3277d76c4b111726911c4870422d41fa565a59c87c5610155f",
+          "hash": "de6a3d1b3c6f80ea7be574539016b36db6e09c2252e8f0cc987ada1bf8208e3a",
+          "difficulty": 3,
+          "work": 4096,
+          "coinbase_tx_id": "3040e58b911a8f3277d76c4b111726911c4870422d41fa565a59c87c5610155f"
+        },
+        {
+          "index": 23,
+          "timestamp": 1700023000,
+          "previous_hash": "de6a3d1b3c6f80ea7be574539016b36db6e09c2252e8f0cc987ada1bf8208e3a",
+          "nonce": 0,
+          "merkle_root": "f852edd34362e4630cb76d35f20ca571d1751990e84a9b31a23ef852b6aef779",
+          "hash": "fd0e18cf27b90fcbccb1a285a8d9f9a47b2be5d126d25329560304473efbaddc",
+          "difficulty": 3,
+          "work": 4096,
+          "coinbase_tx_id": "f852edd34362e4630cb76d35f20ca571d1751990e84a9b31a23ef852b6aef779"
+        },
+        {
+          "index": 24,
+          "timestamp": 1700024000,
+          "previous_hash": "fd0e18cf27b90fcbccb1a285a8d9f9a47b2be5d126d25329560304473efbaddc",
+          "nonce": 0,
+          "merkle_root": "9f448bf6f770924ac4c3ba911df129364fee6f8ca99e9557b86ef2dc09c4b7ef",
+          "hash": "4f44d45469153596f1ebbfb45a14f9bc1577c736849a352a8d9789f9d3ef0d5c",
+          "difficulty": 3,
+          "work": 4096,
+          "coinbase_tx_id": "9f448bf6f770924ac4c3ba911df129364fee6f8ca99e9557b86ef2dc09c4b7ef"
+        },
+        {
+          "index": 25,
+          "timestamp": 1700025000,
+          "previous_hash": "4f44d45469153596f1ebbfb45a14f9bc1577c736849a352a8d9789f9d3ef0d5c",
+          "nonce": 0,
+          "merkle_root": "9c25976a1f7b32fbbf2d0ef9af2c49f5fa602f9a87a942d02b7657cc90382f31",
+          "hash": "4aea24043b4e77ca2f885f05b828378fd32c6e368f757db5dc88e1b4dcd45518",
+          "difficulty": 3,
+          "work": 4096,
+          "coinbase_tx_id": "9c25976a1f7b32fbbf2d0ef9af2c49f5fa602f9a87a942d02b7657cc90382f31"
+        }
+      ]
+    },
+    "oracle": {
+      "high_work": 2359296,
+      "low_work": 1331200,
+      "high_is_better": true,
+      "length_low_greater": true
+    }
+  }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "gigachain-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headers + UTXO persistence. chain.json is not this crate."
+
+[dependencies]
+gigachain-protocol = { path = "../protocol" }
+gigachain-consensus = { path = "../consensus" }
+thiserror = { workspace = true }

@@ -1,0 +1,100 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "id": "txid-excludes-signatures",
+  "rule": "CONSTITUTION.md §6.1",
+  "should_accept": true,
+  "comment": "txid is the hash of the signing-relevant serialization excluding signatures",
+  "source": "tests/test_wallet.py::test_signatures_excluded_from_tx_id",
+  "v1_notes": "Prototype hashes a UTF-8 preimage with SHA-256. v1 is double-SHA-256 of a binary encoding. Signatures still never enter the preimage.",
+  "oracle_constants": {
+    "BLOCK_REWARD": 50,
+    "COINBASE_MATURITY": 5,
+    "MAX_INSCRIPTION_SIZE": 520,
+    "COINBASE_TX_ID": "0000000000000000000000000000000000000000000000000000000000000000",
+    "INITIAL_DIFFICULTY": 4,
+    "MIN_DIFFICULTY": 1,
+    "MAX_DIFFICULTY": 6,
+    "DIFFICULTY_ADJUST_INTERVAL": 20,
+    "TARGET_BLOCK_TIME": 10,
+    "encoding": "python-v0.1-json"
+  },
+  "fixtures": {
+    "wallets": [
+      {
+        "label": "alice",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+        "public_key_hex": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+        "address": "5b6b92b37b765963ab61d52a3171a54da33778c1"
+      }
+    ],
+    "unsigned": {
+      "inputs": [
+        {
+          "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "output_index": 0,
+          "signature": "3045022100e281253a684733c7ad7ed58b35fc828163920da05418d702bc333973a3ba309402201caa51b45a29be86b936379170d90bc95adb55bbb29b60d170a690fcdd7bcaf6",
+          "public_key": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa"
+        }
+      ],
+      "outputs": [
+        {
+          "recipient": "bob",
+          "amount": 10
+        }
+      ],
+      "data": "",
+      "tx_id": "1b4bf2f4120c5796def2787525cd0ba64d033b539e2714929c4399851df0684a",
+      "signing_preimage": {
+        "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|bob:10|",
+        "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c626f623a31307c"
+      }
+    },
+    "signed": {
+      "inputs": [
+        {
+          "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "output_index": 0,
+          "signature": "3045022100e281253a684733c7ad7ed58b35fc828163920da05418d702bc333973a3ba309402201caa51b45a29be86b936379170d90bc95adb55bbb29b60d170a690fcdd7bcaf6",
+          "public_key": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa"
+        }
+      ],
+      "outputs": [
+        {
+          "recipient": "bob",
+          "amount": 10
+        }
+      ],
+      "data": "",
+      "tx_id": "1b4bf2f4120c5796def2787525cd0ba64d033b539e2714929c4399851df0684a",
+      "signing_preimage": {
+        "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|bob:10|",
+        "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c626f623a31307c"
+      }
+    },
+    "garbage_sig_fields": {
+      "inputs": [
+        {
+          "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "output_index": 0,
+          "signature": "deadsig",
+          "public_key": "deadkey"
+        }
+      ],
+      "outputs": [
+        {
+          "recipient": "bob",
+          "amount": 10
+        }
+      ],
+      "data": "",
+      "tx_id": "1b4bf2f4120c5796def2787525cd0ba64d033b539e2714929c4399851df0684a",
+      "signing_preimage": {
+        "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|bob:10|",
+        "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c626f623a31307c"
+      }
+    },
+    "txid": "1b4bf2f4120c5796def2787525cd0ba64d033b539e2714929c4399851df0684a",
+    "all_three_txid_equal": true
+  }
+}

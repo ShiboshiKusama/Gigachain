@@ -1,0 +1,15 @@
+[package]
+name = "gigachain-consensus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Header work, retarget, subsidy, block/tx acceptance"
+
+[dependencies]
+gigachain-protocol = { path = "../protocol" }
+gigachain-crypto = { path = "../crypto" }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+secp256k1 = { workspace = true }

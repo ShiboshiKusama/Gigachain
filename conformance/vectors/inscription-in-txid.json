@@ -1,0 +1,161 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "id": "inscription-in-txid",
+  "rule": "CONSTITUTION.md §6.1 / §6.4",
+  "should_accept": true,
+  "comment": "optional data is committed in txid and in the signature preimage",
+  "source": "tests/test_inscriptions.py::TestTxIdWithData",
+  "v1_notes": "Kept. Encoding of the data field becomes binary; the commitment remains.",
+  "oracle_constants": {
+    "BLOCK_REWARD": 50,
+    "COINBASE_MATURITY": 5,
+    "MAX_INSCRIPTION_SIZE": 520,
+    "COINBASE_TX_ID": "0000000000000000000000000000000000000000000000000000000000000000",
+    "INITIAL_DIFFICULTY": 4,
+    "MIN_DIFFICULTY": 1,
+    "MAX_DIFFICULTY": 6,
+    "DIFFICULTY_ADJUST_INTERVAL": 20,
+    "TARGET_BLOCK_TIME": 10,
+    "encoding": "python-v0.1-json"
+  },
+  "fixtures": {
+    "same_data_same_txid": true,
+    "different_data_different_txid": true,
+    "empty_equals_plain": true,
+    "cases": [
+      {
+        "name": "hello",
+        "data_utf8": "hello",
+        "tx": {
+          "inputs": [
+            {
+              "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "output_index": 0,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "alice",
+              "amount": 10
+            }
+          ],
+          "data": "68656c6c6f",
+          "tx_id": "e1126cfaeed0d103fbb09013ce0afa85dd88f66c96f8830aff1db2fd18a054ab",
+          "signing_preimage": {
+            "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|alice:10|68656c6c6f",
+            "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c616c6963653a31307c36383635366336633666"
+          },
+          "data_bytes": 5
+        }
+      },
+      {
+        "name": "hello_again",
+        "data_utf8": "hello",
+        "tx": {
+          "inputs": [
+            {
+              "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "output_index": 0,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "alice",
+              "amount": 10
+            }
+          ],
+          "data": "68656c6c6f",
+          "tx_id": "e1126cfaeed0d103fbb09013ce0afa85dd88f66c96f8830aff1db2fd18a054ab",
+          "signing_preimage": {
+            "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|alice:10|68656c6c6f",
+            "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c616c6963653a31307c36383635366336633666"
+          },
+          "data_bytes": 5
+        }
+      },
+      {
+        "name": "world",
+        "data_utf8": "world",
+        "tx": {
+          "inputs": [
+            {
+              "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "output_index": 0,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "alice",
+              "amount": 10
+            }
+          ],
+          "data": "776f726c64",
+          "tx_id": "e63136c5e4875c8576f10f8fd82e9240527cf81346798ccf027bdab0027c0e64",
+          "signing_preimage": {
+            "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|alice:10|776f726c64",
+            "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c616c6963653a31307c37373666373236633634"
+          },
+          "data_bytes": 5
+        }
+      },
+      {
+        "name": "empty_inscription",
+        "data_utf8": "",
+        "tx": {
+          "inputs": [
+            {
+              "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "output_index": 0,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "alice",
+              "amount": 10
+            }
+          ],
+          "data": "",
+          "tx_id": "75d5f53055cc64e3ea1d4daa46370c7cf9c9bace86ab79cc79dcd08b3833e7c0",
+          "signing_preimage": {
+            "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|alice:10|",
+            "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c616c6963653a31307c"
+          }
+        }
+      },
+      {
+        "name": "plain",
+        "data_utf8": "",
+        "tx": {
+          "inputs": [
+            {
+              "tx_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "output_index": 0,
+              "signature": "",
+              "public_key": ""
+            }
+          ],
+          "outputs": [
+            {
+              "recipient": "alice",
+              "amount": 10
+            }
+          ],
+          "data": "",
+          "tx_id": "75d5f53055cc64e3ea1d4daa46370c7cf9c9bace86ab79cc79dcd08b3833e7c0",
+          "signing_preimage": {
+            "utf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0|alice:10|",
+            "hex": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161613a307c616c6963653a31307c"
+          }
+        }
+      }
+    ]
+  }
+}

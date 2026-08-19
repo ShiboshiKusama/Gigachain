@@ -1,0 +1,12 @@
+[package]
+name = "gigachain-p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Binary P2P. No GET_CHAIN JSON dump."
+
+[dependencies]
+gigachain-protocol = { path = "../protocol" }
+gigachain-crypto = { path = "../crypto" }
+gigachain-consensus = { path = "../consensus" }
+thiserror = { workspace = true }

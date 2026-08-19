@@ -2,6 +2,25 @@
 
 Living plan for Gigachain. Checkmarks reflect **code status**, not original phase labels.
 
+**v1 track (current):** [docs/CONSTITUTION.md](docs/CONSTITUTION.md) · [docs/LAUNCH.md](docs/LAUNCH.md)
+
+- [x] Draft constitution (emission, units, script policy, stealth boundary)
+- [x] Rust workspace scaffold (`node/`, libsecp256k1)
+- [x] CI for Python oracle + Rust tests
+- [x] RandomX evaluation write-up ([docs/POW.md](docs/POW.md))
+- [x] Binary block codec + P2PKH spends + in-memory UTXO apply/undo
+- [x] Headers-first IBD messages (no `GET_CHAIN`)
+- [x] 100-agent audit (`docs/FANOUT.md`) — 100/100; next: reorg-by-work, disk, TCP, RandomX
+- [ ] Reorg-by-work (phase 2 only extends the tip)
+- [ ] Crash-safe on-disk UTXO / headers / undo
+- [ ] TCP listener + version handshake
+- [ ] Freeze PoW in a tagged release (implement RandomX, not just evaluate)
+- [ ] Public testnet (≥ 90 days)
+- [ ] Independent review
+- [ ] Mainnet ceremony (last)
+
+The Python lab (milestones 1–7 below) is the oracle, not the ledger.
+
 ## Done
 
 ### Core chain (originally Phases 1–2)

@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/protocol",
+    "crates/crypto",
+    "crates/consensus",
+    "crates/storage",
+    "crates/p2p",
+    "crates/node",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+authors = ["Shibo"]
+repository = "https://github.com/ShiboshiKusama/Gigachain"
+
+[workspace.dependencies]
+# Pin decisions live here. No consensus crypto in pure-Python land.
+secp256k1 = { version = "0.30", features = ["hashes", "global-context"] }
+sha2 = "0.10"
+ripemd = "0.1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+hex = "0.4"

@@ -1,0 +1,13 @@
+[package]
+name = "gigachain-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "libsecp256k1 + hashes. No pure-Python crypto on the wire."
+
+[dependencies]
+secp256k1 = { workspace = true }
+sha2 = { workspace = true }
+ripemd = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }

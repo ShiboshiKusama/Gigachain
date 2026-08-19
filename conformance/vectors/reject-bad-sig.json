@@ -1,0 +1,71 @@
+{
+  "schema": "gigachain.conformance.vector/v0.1",
+  "id": "reject-bad-sig",
+  "rule": "CONSTITUTION.md §6.2",
+  "should_accept": false,
+  "comment": "spend must carry a valid secp256k1 ECDSA signature over the signing preimage",
+  "source": "tests/test_wallet.py::test_invalid_signature_rejected",
+  "v1_notes": "Prototype uses pure-Python ecdsa. v1 requires libsecp256k1. The accept/reject invariant is the same.",
+  "oracle_constants": {
+    "BLOCK_REWARD": 50,
+    "COINBASE_MATURITY": 5,
+    "MAX_INSCRIPTION_SIZE": 520,
+    "COINBASE_TX_ID": "0000000000000000000000000000000000000000000000000000000000000000",
+    "INITIAL_DIFFICULTY": 4,
+    "MIN_DIFFICULTY": 1,
+    "MAX_DIFFICULTY": 6,
+    "DIFFICULTY_ADJUST_INTERVAL": 20,
+    "TARGET_BLOCK_TIME": 10,
+    "encoding": "python-v0.1-json"
+  },
+  "fixtures": {
+    "wallets": [
+      {
+        "label": "alice",
+        "note": "deterministic test key; not a secret",
+        "private_key_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+        "public_key_hex": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+        "address": "5b6b92b37b765963ab61d52a3171a54da33778c1"
+      }
+    ],
+    "utxo_set": [
+      {
+        "prev_txid": "c0a5f9b3a741108ccc9d1b9471d69ba0eb4bb6320af066a6883ea7b4de30fb0b",
+        "vout": 0,
+        "recipient": "5b6b92b37b765963ab61d52a3171a54da33778c1",
+        "amount": 50,
+        "height": 1,
+        "is_coinbase": true
+      }
+    ],
+    "spend_height": 6,
+    "tx": {
+      "inputs": [
+        {
+          "tx_id": "c0a5f9b3a741108ccc9d1b9471d69ba0eb4bb6320af066a6883ea7b4de30fb0b",
+          "output_index": 0,
+          "signature": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "public_key": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa"
+        }
+      ],
+      "outputs": [
+        {
+          "recipient": "bob",
+          "amount": 50
+        }
+      ],
+      "data": "",
+      "tx_id": "873098cdbf4192cb8f487aca062b4ab611d08c3dd99531b82673a76f33a95e2a",
+      "signing_preimage": {
+        "utf8": "c0a5f9b3a741108ccc9d1b9471d69ba0eb4bb6320af066a6883ea7b4de30fb0b:0|bob:50|",
+        "hex": "633061356639623361373431313038636363396431623934373164363962613065623462623633323061663036366136383833656137623464653330666230623a307c626f623a35307c"
+      }
+    },
+    "oracle": {
+      "error": "input ('c0a5f9b3a741108ccc9d1b9471d69ba0eb4bb6320af066a6883ea7b4de30fb0b', 0) has invalid signature",
+      "fee": 0,
+      "accepted": false
+    },
+    "expected_error_contains": "invalid signature"
+  }
+}
