@@ -20,6 +20,8 @@ from gigachain import (
     Wallet, sign_transaction,
 )
 from gigachain.mempool import Mempool
+from gigachain.inscription import MAX_INSCRIPTION_SIZE
+from gigachain.node import Node
 
 
 # ---------------------------------------------------------------------------
@@ -263,3 +265,89 @@ class TestMempoolFeeCleanup:
         mempool.revalidate({})
         assert mempool.size() == 0
         assert mempool.get_fee(tx.tx_id) == 0
+
+
+# ---------------------------------------------------------------------------
+# Size-cap truncation must not over-claim fees
+# ---------------------------------------------------------------------------
+
+class TestMineBlockSizeTruncationFees:
+    def _split_and_inscribe(self, n: int = 3, fee: int = 1):
+        """Fund n UTXOs and return inscription txs each paying ``fee``."""
+        wallet, chain = funded_wallet_and_chain()
+        utxo = get_utxo_set(chain)
+        key = next(k for k, u in utxo.items() if u.recipient == wallet.address)
+        share = BLOCK_REWARD // n
+        remainder = BLOCK_REWARD - share * n
+        inp = Input(tx_id=key[0], output_index=key[1])
+        outs = [Output(recipient=wallet.address, amount=share) for _ in range(n)]
+        if remainder:
+            outs[-1] = Output(
+                recipient=wallet.address, amount=share + remainder,
+            )
+        sig = sign_transaction(wallet, [inp], outs)
+        inp.signature = sig
+        inp.public_key = wallet.public_key_hex()
+        split = Transaction(inputs=[inp], outputs=outs)
+        add_block(chain, mine_block(chain[-1], [split], "m", fees=0, chain=chain))
+
+        data = "ab" * MAX_INSCRIPTION_SIZE
+        txs = []
+        utxo = get_utxo_set(chain)
+        owned = [
+            (k, u) for k, u in utxo.items()
+            if u.recipient == wallet.address and not u.is_coinbase
+        ]
+        for (txid, idx), u in owned[:n]:
+            i = Input(tx_id=txid, output_index=idx)
+            o = [Output(recipient="sink", amount=u.amount - fee)]
+            s = sign_transaction(wallet, [i], o, data)
+            i.signature = s
+            i.public_key = wallet.public_key_hex()
+            txs.append(Transaction(inputs=[i], outputs=o, data=data))
+        return wallet, chain, txs, fee
+
+    def test_coinbase_fees_match_included_txs_after_size_skip(self, monkeypatch):
+        """A size cap that drops txs must not leave those fees in the coinbase."""
+        import gigachain.miner as miner_mod
+
+        monkeypatch.setattr(miner_mod, "MAX_BLOCK_BYTES", 3200)
+        _wallet, chain, txs, fee = self._split_and_inscribe(n=3, fee=1)
+        assert len(txs) == 3
+
+        tx_fees = {tx.tx_id: fee for tx in txs}
+        # Legacy callers that pass the full-set fee would mine an invalid block.
+        block = mine_block(
+            chain[-1], txs, "miner",
+            fees=fee * len(txs),
+            chain=chain,
+            tx_fees=tx_fees,
+        )
+        included = len(block.transactions) - 1
+        assert 0 < included < len(txs)
+        claimed = block.transactions[0].outputs[0].amount
+        assert claimed == BLOCK_REWARD + fee * included
+        add_block(chain, block)
+
+    def test_do_mine_accepts_block_when_mempool_exceeds_size_cap(
+        self, monkeypatch, tmp_path,
+    ):
+        """run_node.do_mine must pass per-tx fees so truncation stays valid."""
+        import gigachain.miner as miner_mod
+        from run_node import do_mine
+
+        monkeypatch.setattr(miner_mod, "MAX_BLOCK_BYTES", 3200)
+        wallet, chain, txs, fee = self._split_and_inscribe(n=3, fee=1)
+        node = Node(
+            host="127.0.0.1", port=0, chain=chain, enable_peer_loop=False,
+        )
+        utxo = get_utxo_set(chain)
+        for tx in txs:
+            ok, err = node.mempool.add(tx, utxo)
+            assert ok, err
+
+        do_mine(node, wallet, str(tmp_path / "data"))
+        tip = node.tip()
+        included = len(tip.transactions) - 1
+        assert 0 < included < len(txs)
+        assert tip.transactions[0].outputs[0].amount == BLOCK_REWARD + fee * included
