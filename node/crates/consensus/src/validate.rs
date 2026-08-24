@@ -90,11 +90,23 @@ pub fn check_regular_tx(
         consumed.push((op, coin.clone()));
     }
 
-    let out_value: u64 = tx.outputs.iter().map(|o| o.value).sum();
+    let out_value = output_value_sum(tx)?;
     if in_value < out_value {
         return Err(ConsensusError::Overspend);
     }
     Ok((in_value, out_value, consumed))
+}
+
+/// Sum output values with overflow checks. Wrapping `u64` addition would
+/// accept two huge outputs whose wrapped total is ≤ inputs (CVE-2010-5139).
+fn output_value_sum(tx: &Transaction) -> Result<u64, ConsensusError> {
+    let mut total = 0u64;
+    for out in &tx.outputs {
+        total = total
+            .checked_add(out.value)
+            .ok_or(ConsensusError::Overspend)?;
+    }
+    Ok(total)
 }
 
 fn check_outputs(tx: &Transaction, allow_unspendable: bool) -> Result<(), ConsensusError> {
@@ -170,6 +182,8 @@ pub fn apply_block(
     }
     // Genesis coinbase may be unspendable and value 0. Later coinbases pay p2pkh.
     check_outputs(cb, height == 0)?;
+    // Reject wrapping sums before touching the UTXO set (CVE-2010-5139).
+    let claimed = output_value_sum(cb)?;
 
     let mut spent = std::collections::HashSet::new();
     let mut undo = BlockUndo::default();
@@ -194,7 +208,6 @@ pub fn apply_block(
     let expected = subsidy(height)
         .checked_add(fees)
         .ok_or(ConsensusError::BadCoinbaseValue)?;
-    let claimed: u64 = cb.outputs.iter().map(|o| o.value).sum();
     if claimed != expected {
         return Err(ConsensusError::BadCoinbaseValue);
     }
@@ -317,5 +330,63 @@ mod tests {
             apply_block(&mut utxo, &b, 1),
             Err(ConsensusError::BadCoinbaseValue)
         );
+    }
+
+    #[test]
+    fn output_value_sum_rejects_u64_overflow() {
+        let tx = Transaction {
+            version: TX_VERSION_1,
+            inputs: vec![],
+            outputs: vec![
+                TxOut {
+                    value: u64::MAX,
+                    script_pk: vec![0x11; 20],
+                },
+                TxOut {
+                    value: 1,
+                    script_pk: vec![0x22; 20],
+                },
+            ],
+            data: vec![],
+            locktime: 0,
+        };
+        assert_eq!(output_value_sum(&tx), Err(ConsensusError::Overspend));
+    }
+
+    #[test]
+    fn rejects_coinbase_output_sum_overflow() {
+        // Two outputs whose wrapping u64 sum equals the height-1 subsidy.
+        // Without checked addition this block would inflate by ~2^64 base units.
+        let wrap_a = u64::MAX;
+        let wrap_b = INITIAL_SUBSIDY.wrapping_add(1);
+        assert_eq!(wrap_a.wrapping_add(wrap_b), INITIAL_SUBSIDY);
+
+        let tx = Transaction {
+            version: TX_VERSION_1,
+            inputs: vec![TxIn {
+                prev_txid: COINBASE_PREV_TXID,
+                vout: COINBASE_VOUT,
+                script_sig: encode_bip34_height(1),
+                sequence: SEQUENCE_FINAL,
+            }],
+            outputs: vec![
+                TxOut {
+                    value: wrap_a,
+                    script_pk: vec![0x11; 20],
+                },
+                TxOut {
+                    value: wrap_b,
+                    script_pk: vec![0x22; 20],
+                },
+            ],
+            data: vec![],
+            locktime: 0,
+        };
+        let mut utxo = UtxoSet::new();
+        assert_eq!(
+            apply_block(&mut utxo, &wrap(vec![tx]), 1),
+            Err(ConsensusError::Overspend)
+        );
+        assert_eq!(utxo.len(), 0);
     }
 }
