@@ -27,7 +27,7 @@ from typing import Optional
 
 from gigachain import (
     Node, Wallet, mine_block, get_utxo_set,
-    sign_transaction, BLOCK_REWARD, MAX_TXS_PER_BLOCK,
+    sign_transaction, BLOCK_REWARD,
     save_chain, load_chain, save_wallet, load_or_create_wallet,
     new_genesis,
 )
@@ -141,21 +141,24 @@ def do_mine(
     password: Optional[str] = None,
 ) -> None:
     all_txs = node.mempool.get_transactions()
-    txs = all_txs[:MAX_TXS_PER_BLOCK]
-    total_fees = sum(node.mempool.get_fee(tx.tx_id) for tx in txs)
+    tx_fees = {tx.tx_id: node.mempool.get_fee(tx.tx_id) for tx in all_txs}
     tip = node.tip()
     chain = node.get_chain()
-    block = mine_block(tip, txs, wallet.address, fees=total_fees, chain=chain)
+    block = mine_block(
+        tip, all_txs, wallet.address, chain=chain, tx_fees=tx_fees,
+    )
     ok, err = node.append_block(block)
     if not ok:
         print(f"Block rejected: {err}")
         return
     node.broadcast_block(block)  # registered peers
     persist(node, wallet, data_dir, password=password)
+    included = len(block.transactions) - 1
+    total_fees = block.transactions[0].outputs[0].amount - BLOCK_REWARD
     print(
         f"Mined block {block.index} hash={block.hash[:12]}... "
         f"reward={BLOCK_REWARD + total_fees} fees={total_fees} "
-        f"txs={len(txs)}"
+        f"txs={included}"
     )
 
 

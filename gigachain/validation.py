@@ -57,6 +57,9 @@ def validate_regular_transaction(
         spend_height: Block height where this tx would confirm (for maturity).
             If None, coinbase maturity is not checked (caller responsibility).
 
+    Duplicate outpoints inside ``tx`` itself are rejected (they would
+    double-count the UTXO and inflate supply).
+
     Returns:
         (None, fee) on success, or (error_string, 0) on failure.
         Does not mutate ``claimed``; the caller adds inputs on accept.
@@ -77,14 +80,16 @@ def validate_regular_transaction(
 
     claimed = claimed or set()
     input_total = 0
+    seen_in_tx: Set[tuple] = set()  # intra-tx duplicate outpoints
 
     for inp in tx.inputs:
         key = (inp.tx_id, inp.output_index)
 
-        # Check claimed first so same-block double-spends report clearly
-        # (the first spend already removed the UTXO from the working set).
-        if key in claimed:
+        # Duplicate outpoints in one tx would count the same UTXO twice
+        # (inflation). Also reject spends already claimed in this block/mempool.
+        if key in claimed or key in seen_in_tx:
             return f"double-spend of {key}", 0
+        seen_in_tx.add(key)
 
         if key not in utxo_set:
             return f"input {key} not in UTXO set", 0
