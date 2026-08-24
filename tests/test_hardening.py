@@ -100,6 +100,34 @@ class TestPositiveAmounts:
         assert "no inputs" in err
         assert fee == 0
 
+    def test_duplicate_outpoint_in_same_tx_rejected(self):
+        """Same input listed twice must not double-count the UTXO (inflation)."""
+        wallet, chain = funded_wallet_and_chain()
+        coinbase_tx_id = chain[1].transactions[0].tx_id
+        inp1 = Input(tx_id=coinbase_tx_id, output_index=0)
+        inp2 = Input(tx_id=coinbase_tx_id, output_index=0)
+        out = Output(recipient="attacker", amount=BLOCK_REWARD * 2)
+        sig = sign_transaction(wallet, [inp1, inp2], [out])
+        inp1.signature = sig
+        inp2.signature = sig
+        inp1.public_key = wallet.public_key_hex()
+        inp2.public_key = wallet.public_key_hex()
+        tx = Transaction(inputs=[inp1, inp2], outputs=[out])
+
+        utxo_set = get_utxo_set(chain)
+        err, fee = validate_regular_transaction(tx, utxo_set)
+        assert err is not None
+        assert "double-spend" in err
+        assert fee == 0
+
+        ok, mem_err = Mempool().add(tx, utxo_set)
+        assert not ok
+        assert "double-spend" in mem_err
+
+        block = mine_block(chain[-1], [tx], "miner", fees=0, chain=chain)
+        with pytest.raises(ValueError, match="double-spend"):
+            add_block(chain, block)
+
 
 # ---------------------------------------------------------------------------
 # Inscription size in mempool
