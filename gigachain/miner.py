@@ -1,5 +1,5 @@
 import time
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from .block import (
     Block, Transaction, make_coinbase, compute_block_hash, meets_target,
@@ -17,6 +17,7 @@ def mine_block(
     max_txs: int = MAX_TXS_PER_BLOCK,
     difficulty: Optional[int] = None,
     chain: Optional[List[Block]] = None,
+    tx_fees: Optional[Dict[str, int]] = None,
 ) -> Block:
     """
     Mine a new block on top of `previous`.
@@ -28,9 +29,12 @@ def mine_block(
     ``chain`` is provided; otherwise ``INITIAL_DIFFICULTY``.
 
     Transactions are included in order until MAX_TXS_PER_BLOCK or
-    MAX_BLOCK_BYTES would be exceeded. Callers should pass fees for the
-    selected set when possible; if truncation occurs, fees are recalculated
-    only if the caller already passed the correct subset.
+    MAX_BLOCK_BYTES would be exceeded. A tx that does not fit is skipped so
+    later smaller txs can still be included.
+
+    If ``tx_fees`` is provided (tx_id → fee), the coinbase claims the sum of
+    fees for the *included* set. Otherwise ``fees`` is used as-is; callers
+    must then pass a list that already fits the caps.
     """
     index = previous.index + 1
     timestamp = int(time.time())
@@ -41,11 +45,18 @@ def mine_block(
         else:
             difficulty = INITIAL_DIFFICULTY
 
-    # Select txs under count + size caps (size checked with provisional coinbase)
+    def _fees_for(txs: List[Transaction]) -> int:
+        if tx_fees is not None:
+            return sum(int(tx_fees.get(tx.tx_id, 0)) for tx in txs)
+        return 0
+
+    # Select txs under count + size caps. Size is checked with a coinbase that
+    # pays the fees of the trial set so the final block cannot overshoot.
     selected: List[Transaction] = []
     for tx in list(transactions)[:max_txs]:
         trial = selected + [tx]
-        coinbase = make_coinbase(miner_address, index, fees=0)
+        trial_fees = _fees_for(trial)
+        coinbase = make_coinbase(miner_address, index, fees=trial_fees)
         provisional = Block(
             index=index,
             timestamp=timestamp,
@@ -54,8 +65,11 @@ def mine_block(
             nonce=0,
         )
         if block_size_bytes(provisional) > MAX_BLOCK_BYTES:
-            break
+            continue
         selected.append(tx)
+
+    if tx_fees is not None:
+        fees = _fees_for(selected)
 
     coinbase = make_coinbase(miner_address, index, fees)
     all_txs = [coinbase] + selected
