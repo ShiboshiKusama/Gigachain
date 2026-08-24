@@ -164,6 +164,28 @@ def test_reject_double_spend_in_mempool():
     assert "double-spend" in err2
 
 
+def test_reject_duplicate_outpoint_in_same_tx():
+    """A single tx that lists the same UTXO twice must not enter the mempool."""
+    chain, alice = fresh_chain_with_wallet()
+    utxos = get_utxo_set(chain)
+    genesis_coinbase = chain[0].transactions[0]
+
+    inp1 = Input(tx_id=genesis_coinbase.tx_id, output_index=0)
+    inp2 = Input(tx_id=genesis_coinbase.tx_id, output_index=0)
+    out = Output(recipient="attacker", amount=BLOCK_REWARD * 2)
+    sig = sign_transaction(alice, [inp1, inp2], [out])
+    inp1.signature = sig
+    inp2.signature = sig
+    inp1.public_key = alice.public_key_hex()
+    inp2.public_key = alice.public_key_hex()
+    tx = Transaction(inputs=[inp1, inp2], outputs=[out])
+
+    mp = Mempool()
+    ok, err = mp.add(tx, utxos)
+    assert not ok
+    assert "double-spend" in err
+
+
 def test_reject_outputs_exceed_inputs():
     chain, alice = fresh_chain_with_wallet()
     utxos = get_utxo_set(chain)

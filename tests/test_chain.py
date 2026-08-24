@@ -195,6 +195,29 @@ def test_double_spend_rejected():
         add_block(chain, block)
 
 
+def test_duplicate_outpoint_in_same_tx_rejected():
+    """Two inputs pointing at the same UTXO must not inflate supply."""
+    from helpers import mature
+    alice = Wallet.generate()
+    chain = [new_genesis(alice.address)]
+    mature(chain)
+    genesis_coinbase = chain[0].transactions[0]
+
+    inp1 = Input(tx_id=genesis_coinbase.tx_id, output_index=0)
+    inp2 = Input(tx_id=genesis_coinbase.tx_id, output_index=0)
+    out = Output(recipient="attacker", amount=BLOCK_REWARD * 2)
+    sig = sign_transaction(alice, [inp1, inp2], [out])
+    inp1.signature = sig
+    inp2.signature = sig
+    inp1.public_key = alice.public_key_hex()
+    inp2.public_key = alice.public_key_hex()
+    tx = Transaction(inputs=[inp1, inp2], outputs=[out])
+
+    block = mine_block(chain[-1], [tx], alice.address, fees=0, chain=chain)
+    with pytest.raises(ValueError, match="double-spend"):
+        add_block(chain, block)
+
+
 def test_spend_nonexistent_utxo_rejected():
     from helpers import mature
     alice = Wallet.generate()
