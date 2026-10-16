@@ -4,6 +4,11 @@ run_node.py — Gigachain node runner with disk persistence
 
 Usage:
     python run_node.py --port PORT [--peers host:port ...] [--data-dir DIR]
+                       [--seeds FILE]
+
+Peer discovery:
+    seeds.txt / --seeds   bootstrap seed nodes
+    peers.json            persisted discovered peers (auto-saved)
 
 Commands (typed at the prompt):
     mine                 Mine a new block from the mempool
@@ -12,9 +17,10 @@ Commands (typed at the prompt):
     chain                Print chain length and tip hash
     peers                List configured peers
     peer HOST:PORT       Add a peer at runtime
+    discover             Exchange peer lists with known peers
     ping                 Ping all peers
     sync                 Sync chain from all peers
-    save                 Force-save chain and wallet to disk
+    save                 Force-save chain, wallet, and peers
     quit                 Stop the node (auto-saves)
 """
 
@@ -33,6 +39,10 @@ from gigachain import (
 )
 from gigachain.block import Input, Output, Transaction
 from gigachain.storage import wallet_is_encrypted, wallet_path
+from gigachain.peers import (
+    parse_peer_list, load_seeds_file, load_seeds_from_data_dir,
+    load_peers, save_peers, merge_peer_lists, parse_peer_addr,
+)
 
 
 def parse_args():
@@ -44,9 +54,15 @@ def parse_args():
         help="Peer addresses to connect to on startup",
     )
     p.add_argument(
+        "--seeds",
+        default=None,
+        metavar="FILE",
+        help="Seed file (host:port per line). Also reads DATA_DIR/seeds.txt",
+    )
+    p.add_argument(
         "--data-dir",
         default="./gigachain-data",
-        help="Directory for chain.json and wallet.json (default: ./gigachain-data)",
+        help="Directory for chain.json, wallet.json, peers.json (default: ./gigachain-data)",
     )
     p.add_argument(
         "--host",
@@ -105,11 +121,7 @@ def resolve_password(args) -> Optional[str]:
 
 
 def parse_peers(peer_strings: list[str]) -> list[tuple[str, int]]:
-    peers = []
-    for s in peer_strings:
-        host, port = s.rsplit(":", 1)
-        peers.append((host, int(port)))
-    return peers
+    return parse_peer_list(peer_strings)
 
 
 def get_balance(wallet: Wallet, chain) -> tuple[int, list]:
@@ -220,10 +232,10 @@ def repl(
     print(f"Wallet address: {wallet.address}")
     print(f"Wallet encryption: {'on' if password else 'off (plaintext)'}")
     print(f"Chain length: {node.chain_length()}")
-    print(f"Peers: {node.list_peers() or '(none)'}")
+    print(f"Peers ({node.peer_count()}): {node.list_peers() or '(none)'}")
     print(
         "Commands: mine | tx ADDR AMOUNT [FEE] | balance | chain | "
-        "peers | peer HOST:PORT | ping | sync | save | quit"
+        "peers | peer HOST:PORT | discover | ping | sync | save | quit"
     )
 
     while True:
@@ -266,15 +278,29 @@ def repl(
             )
 
         elif cmd == "peers":
-            print(node.list_peers() or "(none)")
+            pl = node.list_peers()
+            print(pl or "(none)")
 
         elif cmd == "peer" and len(parts) == 2:
             try:
-                host, port_s = parts[1].rsplit(":", 1)
-                node.add_peer(host, int(port_s))
-                print(f"Added peer {host}:{port_s}")
+                host, port = parse_peer_addr(parts[1])
+                if node.add_peer(host, port):
+                    print(f"Added peer {host}:{port}")
+                else:
+                    print(f"Peer not added (self, duplicate, or book full): {host}:{port}")
             except ValueError:
                 print("Usage: peer HOST:PORT")
+
+        elif cmd == "discover":
+            peers = node.list_peers()
+            if not peers:
+                print("(no peers — add seeds or --peers first)")
+            total_new = 0
+            for host, port in list(peers):
+                n = node.exchange_peers(host, port)
+                total_new += n
+                print(f"  {host}:{port} → +{n} peer(s)")
+            print(f"Peer book now: {node.peer_count()}  (new this round: {total_new})")
 
         elif cmd == "ping":
             peers = node.list_peers()
@@ -299,12 +325,13 @@ def repl(
 
         elif cmd == "save":
             persist(node, wallet, data_dir, password=password)
-            print(f"Saved chain + wallet to {data_dir}")
+            save_peers(node.list_peers(), data_dir)
+            print(f"Saved chain + wallet + peers to {data_dir}")
 
         else:
             print(
                 "Unknown command. Try: mine | tx ADDR AMOUNT [FEE] | balance | "
-                "chain | peers | peer HOST:PORT | ping | sync | save | quit"
+                "chain | peers | peer HOST:PORT | discover | ping | sync | save | quit"
             )
 
 
@@ -315,9 +342,15 @@ def main():
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
         datefmt="%H:%M:%S",
     )
-    peers = parse_peers(args.peers)
     data_dir = args.data_dir
     password = resolve_password(args)
+
+    # Bootstrap peer set: CLI + seeds file(s) + persisted peers.json
+    cli_peers = parse_peers(args.peers)
+    file_seeds = load_seeds_file(args.seeds) if args.seeds else []
+    dir_seeds = load_seeds_from_data_dir(data_dir)
+    known = load_peers(data_dir)
+    peers = merge_peer_lists(cli_peers, file_seeds, dir_seeds, known)
 
     try:
         wallet, created = load_or_create_wallet(data_dir, password=password)
@@ -345,26 +378,36 @@ def main():
     else:
         print(f"Loaded chain length {len(chain)} from {data_dir}")
 
+    def _persist_peers(peer_list):
+        try:
+            save_peers(peer_list, data_dir)
+        except OSError as e:
+            logging.getLogger("gigachain").warning("failed to save peers: %s", e)
+
     node = Node(
         host=args.host,
         port=args.port,
         chain=chain,
         peers=peers,
         enable_peer_loop=not args.no_peer_loop,
+        on_peers_changed=_persist_peers,
     )
     node.start()
 
-    # Sync from first available peer on startup
-    for host, port in peers:
-        if node.sync_from(host, port):
-            print(f"Synced chain from {host}:{port} (length {node.chain_length()})")
+    if peers:
+        print(f"Bootstrapping from {len(peers)} seed/known peer(s)…")
+        contacted = node.bootstrap()
+        print(f"  contacted {contacted}; peer book size {node.peer_count()}")
+        if node.chain_length() > len(chain):
+            print(f"  chain now length {node.chain_length()}")
             persist(node, wallet, data_dir, password=password)
-            break
+        save_peers(node.list_peers(), data_dir)
 
     try:
         repl(node, wallet, data_dir, password=password)
     finally:
         persist(node, wallet, data_dir, password=password)
+        save_peers(node.list_peers(), data_dir)
         node.stop()
         print(f"Saved state to {data_dir}")
         print("Node stopped.")

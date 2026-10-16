@@ -15,6 +15,8 @@ Message types
   HEADERS          {headers:[..]}— [{index, hash, previous_hash, timestamp}, ...]
   GET_BLOCKS       {from_index:N}— request blocks from height N to tip
   BLOCKS           {blocks:[..]} — block list response
+  GET_PEERS                      — request known peer addresses
+  PEERS            {peers:[..]}  — [{host, port}, ...] (capped)
   NEW_BLOCK        {block, sender}
   NEW_TRANSACTION  {tx}
   PING             {nonce}
@@ -29,7 +31,8 @@ Sync strategy
 
 Peer management
 ---------------
-Nodes keep a peer list. A background loop pings peers and attempts light sync.
+Nodes keep a peer list (capped at MAX_PEERS). Seeds and discovered peers can be
+loaded from disk. Background loop: ping, light sync, and GET_PEERS exchange.
 Broadcast methods default to the registered peer list.
 
 Rate limiting
@@ -43,11 +46,12 @@ import socket
 import threading
 import time
 import uuid
-from typing import Optional, List, Tuple, Dict
+from typing import Optional, List, Tuple, Dict, Callable
 
 from .block import (
     Block, Transaction, new_genesis, MAX_MESSAGE_SIZE,
     RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, PEER_PING_INTERVAL, CONNECT_TIMEOUT,
+    MAX_PEERS, MAX_PEERS_EXCHANGE,
 )
 from .chain import add_block, validate_chain, get_utxo_set
 from .difficulty import is_better_chain, chain_work
@@ -154,6 +158,8 @@ class Node:
         rate_limit_max: int = RATE_LIMIT_MAX,
         rate_limit_window: float = RATE_LIMIT_WINDOW,
         peer_ping_interval: float = PEER_PING_INTERVAL,
+        max_peers: int = MAX_PEERS,
+        on_peers_changed: Optional[Callable[[List[PeerAddr]], None]] = None,
     ):
         self.host = host
         self.port = port
@@ -166,6 +172,8 @@ class Node:
         # Peer book: (host, port) -> last successful contact (monotonic) or 0
         self._peers: Dict[PeerAddr, float] = {}
         self._peers_lock = threading.Lock()
+        self._max_peers = max(1, max_peers)
+        self._on_peers_changed = on_peers_changed
         if peers:
             for p in peers:
                 self.add_peer(p[0], p[1])
@@ -180,21 +188,53 @@ class Node:
     # Peer book
     # ------------------------------------------------------------------
 
-    def add_peer(self, host: str, port: int) -> None:
-        """Register a peer (no-op if self)."""
+    def add_peer(self, host: str, port: int) -> bool:
+        """
+        Register a peer (no-op if self or invalid).
+
+        Returns True if the peer was newly added.
+        """
+        if not host or not (1 <= int(port) <= 65535):
+            return False
+        port = int(port)
         if host == self.host and port == self.port:
-            return
+            return False
+        added = False
         with self._peers_lock:
-            self._peers.setdefault((host, port), 0.0)
-        logger.info("peer added %s:%s", host, port)
+            key = (host, port)
+            if key in self._peers:
+                return False
+            if len(self._peers) >= self._max_peers:
+                logger.debug("peer book full, rejecting %s:%s", host, port)
+                return False
+            self._peers[key] = 0.0
+            added = True
+        if added:
+            logger.info("peer added %s:%s", host, port)
+            self._notify_peers_changed()
+        return added
 
     def remove_peer(self, host: str, port: int) -> None:
         with self._peers_lock:
-            self._peers.pop((host, port), None)
+            removed = self._peers.pop((host, port), None) is not None
+        if removed:
+            self._notify_peers_changed()
 
     def list_peers(self) -> List[PeerAddr]:
         with self._peers_lock:
             return list(self._peers.keys())
+
+    def peer_count(self) -> int:
+        with self._peers_lock:
+            return len(self._peers)
+
+    def _notify_peers_changed(self) -> None:
+        cb = self._on_peers_changed
+        if cb:
+            try:
+                cb(self.list_peers())
+            except Exception as e:
+                logger.debug("on_peers_changed failed: %s", e)
 
     def _mark_peer_ok(self, host: str, port: int) -> None:
         with self._peers_lock:
@@ -205,6 +245,26 @@ class Node:
         if peers is not None:
             return list(peers)
         return self.list_peers()
+
+    def _peers_payload(self) -> list:
+        """Serialize peer book for PEERS messages (excludes self, capped)."""
+        peers = self.list_peers()[:MAX_PEERS_EXCHANGE]
+        return [{"host": h, "port": p} for h, p in peers]
+
+    def ingest_peer_list(self, peers: list) -> int:
+        """
+        Add peers from a PEERS payload. Returns number newly added.
+        """
+        added = 0
+        for item in peers:
+            try:
+                host = str(item["host"])
+                port = int(item["port"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if self.add_peer(host, port):
+                added += 1
+        return added
 
     # ------------------------------------------------------------------
     # Server lifecycle
@@ -252,12 +312,16 @@ class Node:
                 break
 
     def _peer_loop(self) -> None:
-        """Periodically ping peers and pull headers if they look ahead."""
+        """Periodically ping peers, exchange peer lists, and light-sync."""
         while not self._stop_event.wait(self._peer_ping_interval):
             if not self._running:
                 break
             for host, port in self.list_peers():
                 if self.ping(host, port):
+                    try:
+                        self.exchange_peers(host, port)
+                    except Exception as e:
+                        logger.debug("peer exchange %s:%s failed: %s", host, port, e)
                     try:
                         self.sync_from(host, port)
                     except Exception as e:
@@ -294,6 +358,9 @@ class Node:
 
             elif msg_type == "PING":
                 _send_msg(conn, {"type": "PONG", "nonce": msg.get("nonce")})
+
+            elif msg_type == "GET_PEERS":
+                _send_msg(conn, {"type": "PEERS", "peers": self._peers_payload()})
 
             elif msg_type == "NEW_BLOCK":
                 block = block_from_dict(msg["block"])
@@ -382,9 +449,50 @@ class Node:
         nonce = uuid.uuid4().hex
         resp = _request(host, port, {"type": "PING", "nonce": nonce})
         if resp and resp.get("type") == "PONG" and resp.get("nonce") == nonce:
+            self.add_peer(host, port)  # ensure book entry
             self._mark_peer_ok(host, port)
             return True
         return False
+
+    def exchange_peers(self, host: str, port: int) -> int:
+        """
+        Request peer list from a remote node and ingest it.
+
+        Returns number of newly added peers.
+        """
+        resp = _request(host, port, {"type": "GET_PEERS"})
+        if not resp or resp.get("type") != "PEERS":
+            return 0
+        peers = resp.get("peers") or []
+        if not isinstance(peers, list):
+            return 0
+        # Always remember the peer we talked to
+        self.add_peer(host, port)
+        self._mark_peer_ok(host, port)
+        n = self.ingest_peer_list(peers)
+        if n:
+            logger.info("learned %s peer(s) from %s:%s", n, host, port)
+        return n
+
+    def bootstrap(self, seeds: Optional[List[PeerAddr]] = None) -> int:
+        """
+        Contact seed/known peers: ping, exchange peer lists, attempt sync.
+
+        Returns number of peers successfully contacted.
+        """
+        contacted = 0
+        if seeds:
+            for h, p in seeds:
+                self.add_peer(h, p)
+        for host, port in list(self.list_peers()):
+            if self.ping(host, port):
+                contacted += 1
+                self.exchange_peers(host, port)
+                try:
+                    self.sync_from(host, port)
+                except Exception as e:
+                    logger.debug("bootstrap sync %s:%s: %s", host, port, e)
+        return contacted
 
     # ------------------------------------------------------------------
     # Sync

@@ -101,10 +101,18 @@ One JSON message per connection. Framing: 4-byte big-endian length + UTF-8 body.
 | `NEW_BLOCK` | Block gossip |
 | `NEW_TRANSACTION` | Mempool gossip |
 | `PING` / `PONG` | Keepalive |
+| `GET_PEERS` / `PEERS` | Peer discovery (host/port list, capped) |
 
 Sync: headers first; incremental if peer extends tip; full chain on fork or
 when work may differ; adopt peer only if `is_better_chain` (more cumulative
 work). Reject different genesis. Inbound rate limit per IP.
+
+### Peer discovery
+
+- Bootstrap from CLI `--peers`, `seeds.txt`, and persisted `peers.json`
+- `GET_PEERS` returns up to `MAX_PEERS_EXCHANGE` known peers
+- Peer book hard-capped at `MAX_PEERS`
+- Background loop: ping → exchange peers → light sync
 
 ### Cumulative work
 
